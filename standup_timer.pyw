@@ -67,12 +67,12 @@ class StandUpTimerApp:
         self.root.title("久坐提醒")
         
         # 根据 DPI 缩放主窗口大小和最小尺寸
-        base_width = 132
-        base_height = 140
+        base_width = 136
+        base_height = 124
         width = int(base_width * self.scale)
         height = int(base_height * self.scale)
         self.root.geometry(f"{width}x{height}")
-        self.root.minsize(int(128 * self.scale), int(136 * self.scale))
+        self.root.minsize(int(128 * self.scale), int(120 * self.scale))
         
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", True)
@@ -200,26 +200,24 @@ class StandUpTimerApp:
 
         action_row = ttk.Frame(container, style="Root.TFrame")
         action_row.pack(fill="x", side="bottom", pady=(int(2 * self.scale), int(1 * self.scale)))
-        for index in range(2):
+        for index in range(4):
             action_row.columnconfigure(index, weight=1)
-        for index in range(2):
-            action_row.rowconfigure(index, weight=1)
+        action_row.rowconfigure(0, weight=1)
 
-        btn_padx = int(3 * self.scale)
-        btn_pady_r0 = (0, int(3 * self.scale))
-        btn_pady_r1 = (0, int(1 * self.scale))
+        btn_padx = int(1 * self.scale)
+        btn_pady = (0, int(1 * self.scale))
 
         self.toggle_button = self._create_action_label(action_row, "暂停", self.toggle_running)
-        self.toggle_button.grid(row=0, column=0, padx=btn_padx, pady=btn_pady_r0, sticky="ew")
+        self.toggle_button.grid(row=0, column=0, padx=btn_padx, pady=btn_pady, sticky="ew")
 
         reset_label = self._create_action_label(action_row, "重置", self.reset_timer)
-        reset_label.grid(row=0, column=1, padx=btn_padx, pady=btn_pady_r0, sticky="ew")
+        reset_label.grid(row=0, column=1, padx=btn_padx, pady=btn_pady, sticky="ew")
 
         settings_label = self._create_action_label(action_row, "设置", self.open_settings)
-        settings_label.grid(row=1, column=0, padx=btn_padx, pady=btn_pady_r1, sticky="ew")
+        settings_label.grid(row=0, column=2, padx=btn_padx, pady=btn_pady, sticky="ew")
 
         skip_label = self._create_action_label(action_row, "跳过", self.skip_phase)
-        skip_label.grid(row=1, column=1, padx=btn_padx, pady=btn_pady_r1, sticky="ew")
+        skip_label.grid(row=0, column=3, padx=btn_padx, pady=btn_pady, sticky="ew")
 
     def _create_action_label(self, parent: tk.Frame, text: str, command) -> tk.Label:
         label = tk.Label(
