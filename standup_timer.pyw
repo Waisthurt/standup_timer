@@ -15,6 +15,15 @@ STATE_FILE = Path(__file__).with_name("standup_timer_state.json")
 
 IS_WINDOWS = sys.platform.startswith("win")
 if IS_WINDOWS:
+    # 启用系统高 DPI 适配，防止在高缩放屏幕下界面模糊或排版混乱
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+
     USER32 = ctypes.windll.user32
     HWND_TOPMOST = -1
     HWND_NOTOPMOST = -2
@@ -31,7 +40,9 @@ PHASE_COLORS = {
         "time_fg": "#17355f",
         "info_fg": "#3f5f85",
         "action_fg": "#17355f",
-        "action_hover": "#0f274a",
+        "action_bg": "#ffffff",
+        "action_hover_bg": "#c5ddfc",
+        "action_hover_fg": "#0f274a",
     },
     "walk": {
         "bg": "#dff5e4",
@@ -39,7 +50,9 @@ PHASE_COLORS = {
         "time_fg": "#1e5133",
         "info_fg": "#4f7a5d",
         "action_fg": "#1e5133",
-        "action_hover": "#163d27",
+        "action_bg": "#ffffff",
+        "action_hover_bg": "#c8ebd1",
+        "action_hover_fg": "#163d27",
     },
 }
 
@@ -47,9 +60,24 @@ PHASE_COLORS = {
 class StandUpTimerApp:
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
+        
+        # 获取系统 DPI 缩放比例
+        try:
+            dpi = self.root.winfo_fpixels('1i')
+            self.scale = dpi / 96.0
+        except Exception:
+            self.scale = 1.0
+
         self.root.title("久坐提醒")
-        self.root.geometry("132x146")
-        self.root.minsize(128, 142)
+        
+        # 根据 DPI 缩放主窗口大小和最小尺寸
+        base_width = 132
+        base_height = 152
+        width = int(base_width * self.scale)
+        height = int(base_height * self.scale)
+        self.root.geometry(f"{width}x{height}")
+        self.root.minsize(int(128 * self.scale), int(148 * self.scale))
+        
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", True)
 
@@ -90,19 +118,20 @@ class StandUpTimerApp:
             "Time.TLabel",
             background=PHASE_COLORS["work"]["bg"],
             foreground=PHASE_COLORS["work"]["time_fg"],
-            font=("Consolas", 21, "bold"),
+            font=("Consolas", 22, "bold"),
         )
         self.style.configure(
             "Info.TLabel",
             background=PHASE_COLORS["work"]["bg"],
             foreground=PHASE_COLORS["work"]["info_fg"],
-            font=("Microsoft YaHei UI", 7),
+            font=("Microsoft YaHei UI", 8),
         )
+
     def _build_ui(self) -> None:
         shell = tk.Frame(self.root, bg="#1f2c6c", padx=1, pady=1)
         shell.pack(fill="both", expand=True)
 
-        title_bar = tk.Frame(shell, bg="#1f2c6c", height=18)
+        title_bar = tk.Frame(shell, bg="#1f2c6c", height=int(24 * self.scale))
         title_bar.pack(fill="x")
         title_bar.pack_propagate(False)
 
@@ -112,37 +141,37 @@ class StandUpTimerApp:
             bg="#1f2c6c",
             fg="white",
             font=("Microsoft YaHei UI", 8, "bold"),
-            padx=4,
+            padx=int(6 * self.scale),
             pady=0,
         )
-        title_label.pack(side="left")
+        title_label.pack(side="left", fill="y")
 
         self.close_label = tk.Label(
             title_bar,
-            text="x",
+            text="✕",
             bg="#1f2c6c",
             fg="white",
-            font=("Consolas", 9, "bold"),
+            font=("Microsoft YaHei UI", 9, "bold"),
             cursor="hand2",
-            padx=4,
+            padx=int(8 * self.scale),
             pady=0,
         )
-        self.close_label.pack(side="right", padx=(0, 1))
+        self.close_label.pack(side="right", fill="y")
         self.close_label.bind("<Button-1>", lambda _event: self.root.destroy())
         self.close_label.bind("<Enter>", lambda _event: self.close_label.configure(bg="#b64040"))
         self.close_label.bind("<Leave>", lambda _event: self.close_label.configure(bg="#1f2c6c"))
 
         self.minimize_label = tk.Label(
             title_bar,
-            text="_",
+            text="—",
             bg="#1f2c6c",
             fg="white",
-            font=("Consolas", 9, "bold"),
+            font=("Microsoft YaHei UI", 9, "bold"),
             cursor="hand2",
-            padx=4,
+            padx=int(8 * self.scale),
             pady=0,
         )
-        self.minimize_label.pack(side="right")
+        self.minimize_label.pack(side="right", fill="y")
         self.minimize_label.bind("<Button-1>", lambda _event: self._minimize_window())
         self.minimize_label.bind("<Enter>", lambda _event: self.minimize_label.configure(bg="#31448f"))
         self.minimize_label.bind("<Leave>", lambda _event: self.minimize_label.configure(bg="#1f2c6c"))
@@ -152,21 +181,20 @@ class StandUpTimerApp:
         title_label.bind("<ButtonPress-1>", self._start_window_drag)
         title_label.bind("<B1-Motion>", self._drag_window)
 
-        container = ttk.Frame(shell, style="Root.TFrame", padding=(3, 1, 3, 2))
+        p_x = int(6 * self.scale)
+        p_y = int(4 * self.scale)
+        container = ttk.Frame(shell, style="Root.TFrame", padding=(p_x, p_y, p_x, p_y))
         container.pack(fill="both", expand=True)
         container.columnconfigure(0, weight=1)
 
         self.phase_label = ttk.Label(container, style="Phase.TLabel")
-        self.phase_label.pack(pady=(0, 0))
+        self.phase_label.pack(pady=(int(4 * self.scale), 0))
 
         self.time_label = ttk.Label(container, style="Time.TLabel")
-        self.time_label.pack(pady=(1, 4))
+        self.time_label.pack(pady=(0, int(4 * self.scale)))
 
-        self.info_label = ttk.Label(container, style="Info.TLabel", justify="center")
-        self.info_label.pack(pady=(0, 4))
-
-        footer_row = tk.Frame(container, bg=PHASE_COLORS["work"]["bg"])
-        footer_row.pack(fill="x", side="bottom")
+        footer_row = ttk.Frame(container, style="Root.TFrame")
+        footer_row.pack(fill="x", side="bottom", pady=(int(2 * self.scale), 0))
         footer_row.columnconfigure(0, weight=1)
         footer_row.columnconfigure(1, weight=1)
         self.current_label = ttk.Label(footer_row, style="Info.TLabel", anchor="w")
@@ -174,36 +202,42 @@ class StandUpTimerApp:
         self.total_label = ttk.Label(footer_row, style="Info.TLabel", anchor="e")
         self.total_label.grid(row=0, column=1, sticky="se")
 
-        action_row = tk.Frame(container, bg=PHASE_COLORS["work"]["bg"])
-        action_row.pack(fill="x", side="bottom", pady=(2, 3))
+        action_row = ttk.Frame(container, style="Root.TFrame")
+        action_row.pack(fill="x", side="bottom", pady=(int(4 * self.scale), int(2 * self.scale)))
         for index in range(2):
             action_row.columnconfigure(index, weight=1)
         for index in range(2):
             action_row.rowconfigure(index, weight=1)
 
+        btn_padx = int(3 * self.scale)
+        btn_pady_r0 = (0, int(3 * self.scale))
+        btn_pady_r1 = (0, int(1 * self.scale))
+
         self.toggle_button = self._create_action_label(action_row, "暂停", self.toggle_running)
-        self.toggle_button.grid(row=0, column=0, padx=4, pady=(0, 2), sticky="ew")
+        self.toggle_button.grid(row=0, column=0, padx=btn_padx, pady=btn_pady_r0, sticky="ew")
 
         reset_label = self._create_action_label(action_row, "重置", self.reset_timer)
-        reset_label.grid(row=0, column=1, padx=4, pady=(0, 2), sticky="ew")
+        reset_label.grid(row=0, column=1, padx=btn_padx, pady=btn_pady_r0, sticky="ew")
 
         settings_label = self._create_action_label(action_row, "设置", self.open_settings)
-        settings_label.grid(row=1, column=0, padx=4, pady=(0, 1), sticky="ew")
+        settings_label.grid(row=1, column=0, padx=btn_padx, pady=btn_pady_r1, sticky="ew")
 
         skip_label = self._create_action_label(action_row, "跳过", self.skip_phase)
-        skip_label.grid(row=1, column=1, padx=4, pady=(0, 1), sticky="ew")
+        skip_label.grid(row=1, column=1, padx=btn_padx, pady=btn_pady_r1, sticky="ew")
 
     def _create_action_label(self, parent: tk.Frame, text: str, command) -> tk.Label:
         label = tk.Label(
             parent,
             text=text,
-            bg=PHASE_COLORS["work"]["bg"],
+            bg=PHASE_COLORS["work"]["action_bg"],
             fg=PHASE_COLORS["work"]["action_fg"],
-            font=("Microsoft YaHei UI", 8),
+            font=("Microsoft YaHei UI", 8, "bold"),
             cursor="hand2",
-            padx=2,
-            pady=1,
+            padx=int(4 * self.scale),
+            pady=int(3 * self.scale),
             anchor="center",
+            bd=0,
+            relief="flat",
         )
         label.bind("<Button-1>", lambda _event: command())
         label.bind("<Enter>", lambda _event, current_label=label: self._set_action_hover(current_label, True))
@@ -213,7 +247,10 @@ class StandUpTimerApp:
 
     def _set_action_hover(self, label: tk.Label, hovered: bool) -> None:
         colors = PHASE_COLORS[self.phase]
-        label.configure(fg=colors["action_hover"] if hovered else colors["action_fg"])
+        if hovered:
+            label.configure(bg=colors["action_hover_bg"], fg=colors["action_hover_fg"])
+        else:
+            label.configure(bg=colors["action_bg"], fg=colors["action_fg"])
 
     def _start_window_drag(self, event: tk.Event) -> None:
         self.drag_start_x = event.x_root - self.root.winfo_x()
@@ -278,11 +315,11 @@ class StandUpTimerApp:
         popup.resizable(False, False)
         popup.configure(bg="#fff9f2")
 
-        frame = tk.Frame(popup, bg="#fff9f2", padx=18, pady=18)
+        frame = tk.Frame(popup, bg="#fff9f2", padx=int(18 * self.scale), pady=int(18 * self.scale))
         frame.pack(fill="both", expand=True)
 
-        banner = tk.Frame(frame, bg=accent, height=8)
-        banner.pack(fill="x", pady=(0, 10))
+        banner = tk.Frame(frame, bg=accent, height=int(8 * self.scale))
+        banner.pack(fill="x", pady=(0, int(10 * self.scale)))
 
         title_label = tk.Label(
             frame,
@@ -291,7 +328,7 @@ class StandUpTimerApp:
             fg="#1d2731",
             font=("Microsoft YaHei UI", 13, "bold"),
         )
-        title_label.pack(pady=(0, 6))
+        title_label.pack(pady=(0, int(6 * self.scale)))
 
         message_label = tk.Label(
             frame,
@@ -300,9 +337,9 @@ class StandUpTimerApp:
             fg="#33414f",
             justify="center",
             font=("Microsoft YaHei UI", 10),
-            wraplength=240,
+            wraplength=int(240 * self.scale),
         )
-        message_label.pack(pady=(0, 12))
+        message_label.pack(pady=(0, int(12 * self.scale)))
 
         dismiss_button = tk.Button(
             frame,
@@ -314,13 +351,14 @@ class StandUpTimerApp:
             activeforeground="white",
             relief="flat",
             bd=0,
-            padx=14,
-            pady=6,
+            highlightthickness=0,
+            padx=int(14 * self.scale),
+            pady=int(6 * self.scale),
             font=("Microsoft YaHei UI", 9, "bold"),
             cursor="hand2",
         )
-        dismiss_button.pack(ipadx=10, ipady=1)
-        self._present_window(popup, POPUP_WIDTH, POPUP_HEIGHT)
+        dismiss_button.pack(ipadx=int(10 * self.scale), ipady=int(1 * self.scale))
+        self._present_window(popup, int(POPUP_WIDTH * self.scale), int(POPUP_HEIGHT * self.scale))
         dismiss_button.focus_set()
 
         popup.protocol("WM_DELETE_WINDOW", lambda: self._close_popup(popup))
@@ -468,7 +506,6 @@ class StandUpTimerApp:
         self.phase_label.config(text=phase_text)
         self.time_label.config(text=f"{minutes:02d}:{seconds:02d}")
 
-        self.info_label.config(text="")
         self.current_label.config(text=f"本次走动：{self.completed_cycles}")
         self.total_label.config(text=f"总走动：{self.total_walk_count}")
         self.toggle_button.config(text="暂停" if self.running else "开始")
@@ -493,7 +530,7 @@ class StandUpTimerApp:
             foreground=colors["info_fg"],
         )
         for label in self.action_labels:
-            label.configure(bg=colors["bg"], fg=colors["action_fg"])
+            label.configure(bg=colors["action_bg"], fg=colors["action_fg"])
 
     def toggle_running(self) -> None:
         self.running = not self.running
@@ -548,7 +585,7 @@ class StandUpTimerApp:
         popup.resizable(False, False)
         popup.configure(bg="#fff9f2")
 
-        frame = tk.Frame(popup, bg="#fff9f2", padx=20, pady=18)
+        frame = tk.Frame(popup, bg="#fff9f2", padx=int(20 * self.scale), pady=int(18 * self.scale))
         frame.pack(fill="both", expand=True)
         frame.columnconfigure(1, weight=1)
 
@@ -559,7 +596,7 @@ class StandUpTimerApp:
             fg="#1d2731",
             font=("Microsoft YaHei UI", 15, "bold"),
         )
-        title_label.grid(row=0, column=0, columnspan=2, pady=(0, 14))
+        title_label.grid(row=0, column=0, columnspan=2, pady=(0, int(14 * self.scale)))
 
         work_var = tk.StringVar(value=str(self.work_minutes))
         walk_var = tk.StringVar(value=str(self.walk_minutes))
@@ -572,7 +609,7 @@ class StandUpTimerApp:
             fg="#33414f",
             font=("Microsoft YaHei UI", 10),
         )
-        work_label.grid(row=1, column=0, sticky="w", pady=6)
+        work_label.grid(row=1, column=0, sticky="w", pady=int(6 * self.scale))
 
         work_spinbox = tk.Spinbox(
             frame,
@@ -583,7 +620,7 @@ class StandUpTimerApp:
             font=("Microsoft YaHei UI", 10),
             justify="center",
         )
-        work_spinbox.grid(row=1, column=1, sticky="e", pady=6)
+        work_spinbox.grid(row=1, column=1, sticky="e", pady=int(6 * self.scale))
 
         walk_label = tk.Label(
             frame,
@@ -592,7 +629,7 @@ class StandUpTimerApp:
             fg="#33414f",
             font=("Microsoft YaHei UI", 10),
         )
-        walk_label.grid(row=2, column=0, sticky="w", pady=6)
+        walk_label.grid(row=2, column=0, sticky="w", pady=int(6 * self.scale))
 
         walk_spinbox = tk.Spinbox(
             frame,
@@ -603,7 +640,7 @@ class StandUpTimerApp:
             font=("Microsoft YaHei UI", 10),
             justify="center",
         )
-        walk_spinbox.grid(row=2, column=1, sticky="e", pady=6)
+        walk_spinbox.grid(row=2, column=1, sticky="e", pady=int(6 * self.scale))
 
         error_label = tk.Label(
             frame,
@@ -612,10 +649,10 @@ class StandUpTimerApp:
             fg="#b64040",
             font=("Microsoft YaHei UI", 9),
         )
-        error_label.grid(row=3, column=0, columnspan=2, pady=(8, 6))
+        error_label.grid(row=3, column=0, columnspan=2, pady=(int(8 * self.scale), int(6 * self.scale)))
 
         button_row = tk.Frame(frame, bg="#fff9f2")
-        button_row.grid(row=4, column=0, columnspan=2, pady=(10, 0))
+        button_row.grid(row=4, column=0, columnspan=2, pady=(int(10 * self.scale), 0))
 
         def save_settings() -> None:
             try:
@@ -648,12 +685,13 @@ class StandUpTimerApp:
             activebackground="#ddd3c2",
             relief="flat",
             bd=0,
-            padx=18,
-            pady=8,
+            highlightthickness=0,
+            padx=int(18 * self.scale),
+            pady=int(8 * self.scale),
             font=("Microsoft YaHei UI", 10),
             cursor="hand2",
         )
-        cancel_button.grid(row=0, column=0, padx=6)
+        cancel_button.grid(row=0, column=0, padx=int(6 * self.scale))
 
         save_button = tk.Button(
             button_row,
@@ -665,13 +703,14 @@ class StandUpTimerApp:
             activeforeground="white",
             relief="flat",
             bd=0,
-            padx=18,
-            pady=8,
+            highlightthickness=0,
+            padx=int(18 * self.scale),
+            pady=int(8 * self.scale),
             font=("Microsoft YaHei UI", 10, "bold"),
             cursor="hand2",
         )
-        save_button.grid(row=0, column=1, padx=6)
-        self._present_window(popup, 300, 220)
+        save_button.grid(row=0, column=1, padx=int(6 * self.scale))
+        self._present_window(popup, int(300 * self.scale), int(220 * self.scale))
         work_spinbox.focus_set()
         popup.bind("<Return>", lambda _event: save_settings())
         popup.protocol("WM_DELETE_WINDOW", lambda: self._close_popup(popup))
