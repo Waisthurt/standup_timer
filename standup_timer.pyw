@@ -597,8 +597,12 @@ class StandUpTimerApp:
         total_walk_count = data.get("total_walk_count", 0)
         self.total_walk_count = total_walk_count if isinstance(total_walk_count, int) and total_walk_count >= 0 else 0
         
-        coins = data.get("coins", 0)
-        self.coins = coins if isinstance(coins, int) and coins >= 0 else 0
+        if "coins" in data:
+            coins = data.get("coins", 0)
+            self.coins = coins if isinstance(coins, int) and coins >= 0 else 0
+        else:
+            self.coins = self.total_walk_count
+            self._save_state()
 
     def _save_state(self) -> None:
         data = {
