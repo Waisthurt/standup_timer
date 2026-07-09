@@ -506,8 +506,8 @@ class StandUpTimerApp:
         self.phase_label.config(text=phase_text)
         self.time_label.config(text=f"{minutes:02d}:{seconds:02d}")
 
-        self.current_label.config(text=f"本次走动：{self.completed_cycles}")
-        self.total_label.config(text=f"总走动：{self.total_walk_count}")
+        self.current_label.config(text=f"本次走动:{self.completed_cycles}")
+        self.total_label.config(text=f"总走动:{self.total_walk_count}")
         self.toggle_button.config(text="暂停" if self.running else "开始")
 
     def _apply_phase_theme(self) -> None:
