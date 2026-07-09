@@ -87,6 +87,7 @@ class StandUpTimerApp:
         self.coins = 0
         self._load_state()
         self.current_walk_counted = False
+        self.walk_skipped = False
         self.active_popup: Optional[tk.Toplevel] = None
         self.action_labels: list[tk.Label] = []
         self.drag_start_x = 0
@@ -278,11 +279,11 @@ class StandUpTimerApp:
             if count_walk_start:
                 self.completed_cycles += 1
                 self.total_walk_count += 1
-                self.coins += 1
                 self._save_state()
                 self.current_walk_counted = True
             else:
                 self.current_walk_counted = False
+            self.walk_skipped = False
             self._show_popup(
                 title="该起来走动了",
                 message=f"你已经连续工作了 {self.work_minutes} 分钟。\n现在起来走动 {self.walk_minutes} 分钟吧。",
@@ -292,13 +293,26 @@ class StandUpTimerApp:
             self.phase = "work"
             self.remaining_seconds = self.work_minutes * 60
             self.current_walk_counted = False
+
+            walk_skipped = getattr(self, "walk_skipped", False)
+            if not walk_skipped:
+                msg = f"{self.walk_minutes} 分钟到了。\n现在可以回来开始下一轮工作了。\n(获得奖励: +1 $)"
+                def award_coin():
+                    self.coins += 1
+                    self._save_state()
+                on_dismiss = award_coin
+            else:
+                msg = f"{self.walk_minutes} 分钟到了。\n现在可以回来开始下一轮工作了。"
+                on_dismiss = None
+
             self._show_popup(
                 title="走动时间结束",
-                message=f"{self.walk_minutes} 分钟到了。\n现在可以回来开始下一轮工作了。",
+                message=msg,
                 accent="#2c6e63",
+                on_dismiss=on_dismiss,
             )
 
-    def _show_popup(self, title: str, message: str, accent: str) -> None:
+    def _show_popup(self, title: str, message: str, accent: str, on_dismiss=None) -> None:
         popup = tk.Toplevel(self.root)
         popup.title("提醒")
         popup.transient(self.root)
@@ -333,10 +347,15 @@ class StandUpTimerApp:
         )
         message_label.pack(pady=(0, int(14 * self.scale)))
 
+        def handle_dismiss() -> None:
+            if on_dismiss:
+                on_dismiss()
+            self._close_popup(popup)
+
         dismiss_button = tk.Button(
             frame,
             text="知道了",
-            command=lambda: self._close_popup(popup),
+            command=handle_dismiss,
             bg=accent,
             fg="white",
             activebackground=accent,
@@ -360,8 +379,8 @@ class StandUpTimerApp:
         self._present_window(popup, int(300 * self.scale), int(200 * self.scale))
         dismiss_button.focus_set()
 
-        popup.protocol("WM_DELETE_WINDOW", lambda: self._close_popup(popup))
-        popup.bind("<Escape>", lambda _event: self._close_popup(popup))
+        popup.protocol("WM_DELETE_WINDOW", handle_dismiss)
+        popup.bind("<Escape>", lambda _event: handle_dismiss())
 
     def _center_popup(self, popup: tk.Toplevel, width: int, height: int) -> None:
         popup.update_idletasks()
@@ -580,9 +599,10 @@ class StandUpTimerApp:
         if self.current_walk_counted:
             self.completed_cycles = max(0, self.completed_cycles - 1)
             self.total_walk_count = max(0, self.total_walk_count - 1)
-            self.coins = max(0, self.coins - 1)
+            # 走动被跳过，由于本轮走动没能自然结束所以原本就没得到金币奖励，因此在这里不需要扣除金币（避免倒扣之前合法赚取的余额）
             self._save_state()
 
+        self.walk_skipped = True
         self._switch_phase(count_walk_start=False)
         self._update_display()
 
