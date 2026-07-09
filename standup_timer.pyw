@@ -374,6 +374,8 @@ class StandUpTimerApp:
 
     def _configure_floating_window(self) -> None:
         self.root.bind("<Map>", self._handle_root_map)
+        self.root.bind("<Configure>", self._update_rounded_corners)
+        self._last_rounded_size = None
         self.root.after(1200, self._schedule_root_topmost_refresh)
         self._keep_root_topmost()
 
@@ -384,6 +386,32 @@ class StandUpTimerApp:
     def _restore_borderless_state(self) -> None:
         if self.root.state() == "normal":
             self.root.overrideredirect(True)
+            self._last_rounded_size = None
+            self._update_rounded_corners()
+
+    def _update_rounded_corners(self, event=None) -> None:
+        if not IS_WINDOWS:
+            return
+        
+        try:
+            w = self.root.winfo_width()
+            h = self.root.winfo_height()
+            
+            if w <= 1 or h <= 1:
+                return
+                
+            current_size = (w, h)
+            if getattr(self, "_last_rounded_size", None) == current_size:
+                return
+                
+            self._last_rounded_size = current_size
+            hwnd = self.root.winfo_id()
+            radius = int(8 * self.scale)
+            
+            rgn = ctypes.windll.gdi32.CreateRoundRectRgn(0, 0, w, h, radius, radius)
+            ctypes.windll.user32.SetWindowRgn(hwnd, rgn, True)
+        except Exception:
+            pass
 
     def _schedule_root_topmost_refresh(self) -> None:
         self._keep_root_topmost()
