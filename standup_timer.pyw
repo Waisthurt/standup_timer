@@ -40,9 +40,7 @@ PHASE_COLORS = {
         "time_fg": "#17355f",
         "info_fg": "#3f5f85",
         "action_fg": "#17355f",
-        "action_bg": "#ffffff",
-        "action_hover_bg": "#c5ddfc",
-        "action_hover_fg": "#0f274a",
+        "action_hover": "#0f274a",
     },
     "walk": {
         "bg": "#dff5e4",
@@ -50,9 +48,7 @@ PHASE_COLORS = {
         "time_fg": "#1e5133",
         "info_fg": "#4f7a5d",
         "action_fg": "#1e5133",
-        "action_bg": "#ffffff",
-        "action_hover_bg": "#c8ebd1",
-        "action_hover_fg": "#163d27",
+        "action_hover": "#163d27",
     },
 }
 
@@ -72,11 +68,11 @@ class StandUpTimerApp:
         
         # 根据 DPI 缩放主窗口大小和最小尺寸
         base_width = 132
-        base_height = 152
+        base_height = 140
         width = int(base_width * self.scale)
         height = int(base_height * self.scale)
         self.root.geometry(f"{width}x{height}")
-        self.root.minsize(int(128 * self.scale), int(148 * self.scale))
+        self.root.minsize(int(128 * self.scale), int(136 * self.scale))
         
         self.root.overrideredirect(True)
         self.root.attributes("-topmost", True)
@@ -182,19 +178,19 @@ class StandUpTimerApp:
         title_label.bind("<B1-Motion>", self._drag_window)
 
         p_x = int(6 * self.scale)
-        p_y = int(4 * self.scale)
+        p_y = int(2 * self.scale)
         container = ttk.Frame(shell, style="Root.TFrame", padding=(p_x, p_y, p_x, p_y))
         container.pack(fill="both", expand=True)
         container.columnconfigure(0, weight=1)
 
         self.phase_label = ttk.Label(container, style="Phase.TLabel")
-        self.phase_label.pack(pady=(int(4 * self.scale), 0))
+        self.phase_label.pack(pady=(int(2 * self.scale), 0))
 
         self.time_label = ttk.Label(container, style="Time.TLabel")
-        self.time_label.pack(pady=(0, int(4 * self.scale)))
+        self.time_label.pack(pady=(0, int(2 * self.scale)))
 
         footer_row = ttk.Frame(container, style="Root.TFrame")
-        footer_row.pack(fill="x", side="bottom", pady=(int(2 * self.scale), 0))
+        footer_row.pack(fill="x", side="bottom", pady=(int(1 * self.scale), 0))
         footer_row.columnconfigure(0, weight=1)
         footer_row.columnconfigure(1, weight=1)
         self.current_label = ttk.Label(footer_row, style="Info.TLabel", anchor="w")
@@ -203,7 +199,7 @@ class StandUpTimerApp:
         self.total_label.grid(row=0, column=1, sticky="se")
 
         action_row = ttk.Frame(container, style="Root.TFrame")
-        action_row.pack(fill="x", side="bottom", pady=(int(4 * self.scale), int(2 * self.scale)))
+        action_row.pack(fill="x", side="bottom", pady=(int(2 * self.scale), int(1 * self.scale)))
         for index in range(2):
             action_row.columnconfigure(index, weight=1)
         for index in range(2):
@@ -229,15 +225,13 @@ class StandUpTimerApp:
         label = tk.Label(
             parent,
             text=text,
-            bg=PHASE_COLORS["work"]["action_bg"],
+            bg=PHASE_COLORS["work"]["bg"],
             fg=PHASE_COLORS["work"]["action_fg"],
-            font=("Microsoft YaHei UI", 8, "bold"),
+            font=("Microsoft YaHei UI", 8),
             cursor="hand2",
-            padx=int(4 * self.scale),
-            pady=int(3 * self.scale),
+            padx=int(2 * self.scale),
+            pady=int(1 * self.scale),
             anchor="center",
-            bd=0,
-            relief="flat",
         )
         label.bind("<Button-1>", lambda _event: command())
         label.bind("<Enter>", lambda _event, current_label=label: self._set_action_hover(current_label, True))
@@ -247,10 +241,7 @@ class StandUpTimerApp:
 
     def _set_action_hover(self, label: tk.Label, hovered: bool) -> None:
         colors = PHASE_COLORS[self.phase]
-        if hovered:
-            label.configure(bg=colors["action_hover_bg"], fg=colors["action_hover_fg"])
-        else:
-            label.configure(bg=colors["action_bg"], fg=colors["action_fg"])
+        label.configure(fg=colors["action_hover"] if hovered else colors["action_fg"])
 
     def _start_window_drag(self, event: tk.Event) -> None:
         self.drag_start_x = event.x_root - self.root.winfo_x()
@@ -530,7 +521,7 @@ class StandUpTimerApp:
             foreground=colors["info_fg"],
         )
         for label in self.action_labels:
-            label.configure(bg=colors["action_bg"], fg=colors["action_fg"])
+            label.configure(bg=colors["bg"], fg=colors["action_fg"])
 
     def toggle_running(self) -> None:
         self.running = not self.running
