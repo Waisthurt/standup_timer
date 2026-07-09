@@ -1,0 +1,689 @@
+import ctypes
+import json
+from pathlib import Path
+import sys
+import tkinter as tk
+from tkinter import ttk
+from typing import Optional
+
+
+DEFAULT_WORK_MINUTES = 30
+DEFAULT_WALK_MINUTES = 10
+POPUP_WIDTH = 300
+POPUP_HEIGHT = 170
+STATE_FILE = Path(__file__).with_name("standup_timer_state.json")
+
+IS_WINDOWS = sys.platform.startswith("win")
+if IS_WINDOWS:
+    USER32 = ctypes.windll.user32
+    HWND_TOPMOST = -1
+    HWND_NOTOPMOST = -2
+    SW_RESTORE = 9
+    SWP_NOMOVE = 0x0002
+    SWP_NOSIZE = 0x0001
+    SWP_NOACTIVATE = 0x0010
+    SWP_SHOWWINDOW = 0x0040
+
+PHASE_COLORS = {
+    "work": {
+        "bg": "#dcebff",
+        "phase_fg": "#204a87",
+        "time_fg": "#17355f",
+        "info_fg": "#3f5f85",
+        "action_fg": "#17355f",
+        "action_hover": "#0f274a",
+    },
+    "walk": {
+        "bg": "#dff5e4",
+        "phase_fg": "#256642",
+        "time_fg": "#1e5133",
+        "info_fg": "#4f7a5d",
+        "action_fg": "#1e5133",
+        "action_hover": "#163d27",
+    },
+}
+
+
+class StandUpTimerApp:
+    def __init__(self, root: tk.Tk) -> None:
+        self.root = root
+        self.root.title("久坐提醒")
+        self.root.geometry("132x146")
+        self.root.minsize(128, 142)
+        self.root.overrideredirect(True)
+        self.root.attributes("-topmost", True)
+
+        self.work_minutes = DEFAULT_WORK_MINUTES
+        self.walk_minutes = DEFAULT_WALK_MINUTES
+        self.phase = "work"
+        self.remaining_seconds = self.work_minutes * 60
+        self.running = True
+        self.completed_cycles = 0
+        self.total_walk_count = self._load_total_walk_count()
+        self.current_walk_counted = False
+        self.active_popup: Optional[tk.Toplevel] = None
+        self.action_labels: list[tk.Label] = []
+        self.drag_start_x = 0
+        self.drag_start_y = 0
+        self.minimize_label: Optional[tk.Label] = None
+        self.close_label: Optional[tk.Label] = None
+
+        self._configure_style()
+        self._build_ui()
+        self._update_display()
+        self._configure_floating_window()
+        self._schedule_tick()
+
+    def _configure_style(self) -> None:
+        self.style = ttk.Style()
+        if "clam" in self.style.theme_names():
+            self.style.theme_use("clam")
+
+        self.style.configure("Root.TFrame", background=PHASE_COLORS["work"]["bg"])
+        self.style.configure(
+            "Phase.TLabel",
+            background=PHASE_COLORS["work"]["bg"],
+            foreground=PHASE_COLORS["work"]["phase_fg"],
+            font=("Microsoft YaHei UI", 10, "bold"),
+        )
+        self.style.configure(
+            "Time.TLabel",
+            background=PHASE_COLORS["work"]["bg"],
+            foreground=PHASE_COLORS["work"]["time_fg"],
+            font=("Consolas", 21, "bold"),
+        )
+        self.style.configure(
+            "Info.TLabel",
+            background=PHASE_COLORS["work"]["bg"],
+            foreground=PHASE_COLORS["work"]["info_fg"],
+            font=("Microsoft YaHei UI", 7),
+        )
+    def _build_ui(self) -> None:
+        shell = tk.Frame(self.root, bg="#1f2c6c", padx=1, pady=1)
+        shell.pack(fill="both", expand=True)
+
+        title_bar = tk.Frame(shell, bg="#1f2c6c", height=18)
+        title_bar.pack(fill="x")
+        title_bar.pack_propagate(False)
+
+        title_label = tk.Label(
+            title_bar,
+            text="久坐提醒",
+            bg="#1f2c6c",
+            fg="white",
+            font=("Microsoft YaHei UI", 8, "bold"),
+            padx=4,
+            pady=0,
+        )
+        title_label.pack(side="left")
+
+        self.close_label = tk.Label(
+            title_bar,
+            text="x",
+            bg="#1f2c6c",
+            fg="white",
+            font=("Consolas", 9, "bold"),
+            cursor="hand2",
+            padx=4,
+            pady=0,
+        )
+        self.close_label.pack(side="right", padx=(0, 1))
+        self.close_label.bind("<Button-1>", lambda _event: self.root.destroy())
+        self.close_label.bind("<Enter>", lambda _event: self.close_label.configure(bg="#b64040"))
+        self.close_label.bind("<Leave>", lambda _event: self.close_label.configure(bg="#1f2c6c"))
+
+        self.minimize_label = tk.Label(
+            title_bar,
+            text="_",
+            bg="#1f2c6c",
+            fg="white",
+            font=("Consolas", 9, "bold"),
+            cursor="hand2",
+            padx=4,
+            pady=0,
+        )
+        self.minimize_label.pack(side="right")
+        self.minimize_label.bind("<Button-1>", lambda _event: self._minimize_window())
+        self.minimize_label.bind("<Enter>", lambda _event: self.minimize_label.configure(bg="#31448f"))
+        self.minimize_label.bind("<Leave>", lambda _event: self.minimize_label.configure(bg="#1f2c6c"))
+
+        title_bar.bind("<ButtonPress-1>", self._start_window_drag)
+        title_bar.bind("<B1-Motion>", self._drag_window)
+        title_label.bind("<ButtonPress-1>", self._start_window_drag)
+        title_label.bind("<B1-Motion>", self._drag_window)
+
+        container = ttk.Frame(shell, style="Root.TFrame", padding=(3, 1, 3, 2))
+        container.pack(fill="both", expand=True)
+        container.columnconfigure(0, weight=1)
+
+        self.phase_label = ttk.Label(container, style="Phase.TLabel")
+        self.phase_label.pack(pady=(0, 0))
+
+        self.time_label = ttk.Label(container, style="Time.TLabel")
+        self.time_label.pack(pady=(1, 4))
+
+        self.info_label = ttk.Label(container, style="Info.TLabel", justify="center")
+        self.info_label.pack(pady=(0, 4))
+
+        footer_row = tk.Frame(container, bg=PHASE_COLORS["work"]["bg"])
+        footer_row.pack(fill="x", side="bottom")
+        footer_row.columnconfigure(0, weight=1)
+        footer_row.columnconfigure(1, weight=1)
+        self.current_label = ttk.Label(footer_row, style="Info.TLabel", anchor="w")
+        self.current_label.grid(row=0, column=0, sticky="sw")
+        self.total_label = ttk.Label(footer_row, style="Info.TLabel", anchor="e")
+        self.total_label.grid(row=0, column=1, sticky="se")
+
+        action_row = tk.Frame(container, bg=PHASE_COLORS["work"]["bg"])
+        action_row.pack(fill="x", side="bottom", pady=(2, 3))
+        for index in range(2):
+            action_row.columnconfigure(index, weight=1)
+        for index in range(2):
+            action_row.rowconfigure(index, weight=1)
+
+        self.toggle_button = self._create_action_label(action_row, "暂停", self.toggle_running)
+        self.toggle_button.grid(row=0, column=0, padx=4, pady=(0, 2), sticky="ew")
+
+        reset_label = self._create_action_label(action_row, "重置", self.reset_timer)
+        reset_label.grid(row=0, column=1, padx=4, pady=(0, 2), sticky="ew")
+
+        settings_label = self._create_action_label(action_row, "设置", self.open_settings)
+        settings_label.grid(row=1, column=0, padx=4, pady=(0, 1), sticky="ew")
+
+        skip_label = self._create_action_label(action_row, "跳过", self.skip_phase)
+        skip_label.grid(row=1, column=1, padx=4, pady=(0, 1), sticky="ew")
+
+    def _create_action_label(self, parent: tk.Frame, text: str, command) -> tk.Label:
+        label = tk.Label(
+            parent,
+            text=text,
+            bg=PHASE_COLORS["work"]["bg"],
+            fg=PHASE_COLORS["work"]["action_fg"],
+            font=("Microsoft YaHei UI", 8),
+            cursor="hand2",
+            padx=2,
+            pady=1,
+            anchor="center",
+        )
+        label.bind("<Button-1>", lambda _event: command())
+        label.bind("<Enter>", lambda _event, current_label=label: self._set_action_hover(current_label, True))
+        label.bind("<Leave>", lambda _event, current_label=label: self._set_action_hover(current_label, False))
+        self.action_labels.append(label)
+        return label
+
+    def _set_action_hover(self, label: tk.Label, hovered: bool) -> None:
+        colors = PHASE_COLORS[self.phase]
+        label.configure(fg=colors["action_hover"] if hovered else colors["action_fg"])
+
+    def _start_window_drag(self, event: tk.Event) -> None:
+        self.drag_start_x = event.x_root - self.root.winfo_x()
+        self.drag_start_y = event.y_root - self.root.winfo_y()
+
+    def _drag_window(self, event: tk.Event) -> None:
+        new_x = event.x_root - self.drag_start_x
+        new_y = event.y_root - self.drag_start_y
+        self.root.geometry(f"+{new_x}+{new_y}")
+
+    def _stop_window_drag(self, _event: tk.Event) -> None:
+        self.drag_start_x = 0
+        self.drag_start_y = 0
+
+    def _minimize_window(self) -> None:
+        self.root.overrideredirect(False)
+        self.root.iconify()
+
+    def _schedule_tick(self) -> None:
+        self.root.after(1000, self._tick)
+
+    def _tick(self) -> None:
+        if self.running:
+            self.remaining_seconds -= 1
+            if self.remaining_seconds <= 0:
+                self._switch_phase()
+        self._update_display()
+        self._schedule_tick()
+
+    def _switch_phase(self, count_walk_start: bool = True) -> None:
+        if self.phase == "work":
+            self.phase = "walk"
+            self.remaining_seconds = self.walk_minutes * 60
+            if count_walk_start:
+                self.completed_cycles += 1
+                self.total_walk_count += 1
+                self._save_total_walk_count()
+                self.current_walk_counted = True
+            else:
+                self.current_walk_counted = False
+            self._show_popup(
+                title="该起来走动了",
+                message=f"你已经连续工作了 {self.work_minutes} 分钟。\n现在起来走动 {self.walk_minutes} 分钟吧。",
+                accent="#b85c38",
+            )
+        else:
+            self.phase = "work"
+            self.remaining_seconds = self.work_minutes * 60
+            self.current_walk_counted = False
+            self._show_popup(
+                title="走动时间结束",
+                message=f"{self.walk_minutes} 分钟到了。\n现在可以回来开始下一轮工作了。",
+                accent="#2c6e63",
+            )
+
+    def _show_popup(self, title: str, message: str, accent: str) -> None:
+        popup = tk.Toplevel(self.root)
+        popup.title(title)
+        popup.transient(self.root)
+        popup.withdraw()
+        popup.attributes("-topmost", True)
+        popup.resizable(False, False)
+        popup.configure(bg="#fff9f2")
+
+        frame = tk.Frame(popup, bg="#fff9f2", padx=18, pady=18)
+        frame.pack(fill="both", expand=True)
+
+        banner = tk.Frame(frame, bg=accent, height=8)
+        banner.pack(fill="x", pady=(0, 10))
+
+        title_label = tk.Label(
+            frame,
+            text=title,
+            bg="#fff9f2",
+            fg="#1d2731",
+            font=("Microsoft YaHei UI", 13, "bold"),
+        )
+        title_label.pack(pady=(0, 6))
+
+        message_label = tk.Label(
+            frame,
+            text=message,
+            bg="#fff9f2",
+            fg="#33414f",
+            justify="center",
+            font=("Microsoft YaHei UI", 10),
+            wraplength=240,
+        )
+        message_label.pack(pady=(0, 12))
+
+        dismiss_button = tk.Button(
+            frame,
+            text="知道了",
+            command=lambda: self._close_popup(popup),
+            bg=accent,
+            fg="white",
+            activebackground=accent,
+            activeforeground="white",
+            relief="flat",
+            bd=0,
+            padx=14,
+            pady=6,
+            font=("Microsoft YaHei UI", 9, "bold"),
+            cursor="hand2",
+        )
+        dismiss_button.pack(ipadx=10, ipady=1)
+        self._present_window(popup, POPUP_WIDTH, POPUP_HEIGHT)
+        dismiss_button.focus_set()
+
+        popup.protocol("WM_DELETE_WINDOW", lambda: self._close_popup(popup))
+        popup.bind("<Escape>", lambda _event: self._close_popup(popup))
+
+    def _center_popup(self, popup: tk.Toplevel, width: int, height: int) -> None:
+        popup.update_idletasks()
+        root_x = self.root.winfo_x()
+        root_y = self.root.winfo_y()
+        root_width = self.root.winfo_width()
+        root_height = self.root.winfo_height()
+        x = root_x + max((root_width - width) // 2, 0)
+        y = root_y + max((root_height - height) // 2, 0)
+        popup.geometry(f"{width}x{height}+{x}+{y}")
+
+    def _present_window(self, window: tk.Toplevel, width: int, height: int) -> None:
+        self.active_popup = window
+        self._yield_root_to_popup()
+        self._center_popup(window, width, height)
+        window.deiconify()
+        self._enforce_foreground(window)
+        for delay in (80, 180, 320, 500):
+            window.after(delay, lambda current_window=window: self._enforce_foreground(current_window))
+
+    def _configure_floating_window(self) -> None:
+        self.root.bind("<Map>", self._handle_root_map)
+        self.root.after(1200, self._schedule_root_topmost_refresh)
+        self._keep_root_topmost()
+
+    def _handle_root_map(self, _event: tk.Event) -> None:
+        self.root.after(10, self._restore_borderless_state)
+        self._keep_root_topmost()
+
+    def _restore_borderless_state(self) -> None:
+        if self.root.state() == "normal":
+            self.root.overrideredirect(True)
+
+    def _schedule_root_topmost_refresh(self) -> None:
+        self._keep_root_topmost()
+        self.root.after(4000, self._schedule_root_topmost_refresh)
+
+    def _keep_root_topmost(self) -> None:
+        if self.active_popup is not None and self.active_popup.winfo_exists():
+            return
+
+        try:
+            self.root.attributes("-topmost", True)
+        except tk.TclError:
+            return
+
+        if not IS_WINDOWS:
+            return
+
+        try:
+            root_handle = self.root.winfo_id()
+            USER32.SetWindowPos(
+                root_handle,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOACTIVATE,
+            )
+        except Exception:
+            pass
+
+    def _yield_root_to_popup(self) -> None:
+        try:
+            self.root.attributes("-topmost", False)
+        except tk.TclError:
+            return
+
+        if not IS_WINDOWS:
+            return
+
+        try:
+            root_handle = self.root.winfo_id()
+            USER32.SetWindowPos(
+                root_handle,
+                HWND_NOTOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW | SWP_NOACTIVATE,
+            )
+        except Exception:
+            pass
+
+    def _close_popup(self, popup: tk.Toplevel) -> None:
+        if popup.winfo_exists():
+            popup.destroy()
+
+        if self.active_popup is popup:
+            self.active_popup = None
+
+        self.root.after(50, self._keep_root_topmost)
+
+    def _enforce_foreground(self, window: tk.Toplevel) -> None:
+        if not window.winfo_exists():
+            return
+
+        try:
+            window.lift()
+            window.attributes("-topmost", True)
+            window.focus_force()
+        except tk.TclError:
+            return
+
+        if not IS_WINDOWS:
+            return
+
+        try:
+            self.root.update_idletasks()
+            window.update_idletasks()
+            root_handle = self.root.winfo_id()
+            window_handle = window.winfo_id()
+            USER32.ShowWindow(root_handle, SW_RESTORE)
+            USER32.ShowWindow(window_handle, SW_RESTORE)
+            USER32.BringWindowToTop(root_handle)
+            USER32.SetWindowPos(
+                window_handle,
+                HWND_TOPMOST,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW,
+            )
+            USER32.BringWindowToTop(window_handle)
+            USER32.SetForegroundWindow(window_handle)
+            USER32.SetActiveWindow(window_handle)
+        except Exception:
+            pass
+
+    def _update_display(self) -> None:
+        self._apply_phase_theme()
+        phase_text = (
+            f"工作 {self.work_minutes} 分钟"
+            if self.phase == "work"
+            else f"走动 {self.walk_minutes} 分钟"
+        )
+        minutes, seconds = divmod(max(self.remaining_seconds, 0), 60)
+        self.phase_label.config(text=phase_text)
+        self.time_label.config(text=f"{minutes:02d}:{seconds:02d}")
+
+        self.info_label.config(text="")
+        self.current_label.config(text=f"本次走动：{self.completed_cycles}")
+        self.total_label.config(text=f"总走动：{self.total_walk_count}")
+        self.toggle_button.config(text="暂停" if self.running else "开始")
+
+    def _apply_phase_theme(self) -> None:
+        colors = PHASE_COLORS[self.phase]
+        self.root.configure(bg=colors["bg"])
+        self.style.configure("Root.TFrame", background=colors["bg"])
+        self.style.configure(
+            "Phase.TLabel",
+            background=colors["bg"],
+            foreground=colors["phase_fg"],
+        )
+        self.style.configure(
+            "Time.TLabel",
+            background=colors["bg"],
+            foreground=colors["time_fg"],
+        )
+        self.style.configure(
+            "Info.TLabel",
+            background=colors["bg"],
+            foreground=colors["info_fg"],
+        )
+        for label in self.action_labels:
+            label.configure(bg=colors["bg"], fg=colors["action_fg"])
+
+    def toggle_running(self) -> None:
+        self.running = not self.running
+        self._update_display()
+
+    def reset_timer(self) -> None:
+        was_running = self.running
+        self.phase = "work"
+        self.remaining_seconds = self.work_minutes * 60
+        self.running = was_running
+        self.current_walk_counted = False
+        self._update_display()
+
+    def skip_phase(self) -> None:
+        if self.phase == "work":
+            self._switch_phase(count_walk_start=True)
+            self._update_display()
+            return
+
+        if self.current_walk_counted:
+            self.completed_cycles = max(0, self.completed_cycles - 1)
+            self.total_walk_count = max(0, self.total_walk_count - 1)
+            self._save_total_walk_count()
+
+        self._switch_phase(count_walk_start=False)
+        self._update_display()
+
+    def _load_total_walk_count(self) -> int:
+        try:
+            data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            return 0
+        except (OSError, json.JSONDecodeError):
+            return 0
+
+        total_walk_count = data.get("total_walk_count", 0)
+        return total_walk_count if isinstance(total_walk_count, int) and total_walk_count >= 0 else 0
+
+    def _save_total_walk_count(self) -> None:
+        data = {"total_walk_count": self.total_walk_count}
+        try:
+            STATE_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        except OSError:
+            pass
+
+    def open_settings(self) -> None:
+        popup = tk.Toplevel(self.root)
+        popup.title("设置时间")
+        popup.transient(self.root)
+        popup.withdraw()
+        popup.attributes("-topmost", True)
+        popup.resizable(False, False)
+        popup.configure(bg="#fff9f2")
+
+        frame = tk.Frame(popup, bg="#fff9f2", padx=20, pady=18)
+        frame.pack(fill="both", expand=True)
+        frame.columnconfigure(1, weight=1)
+
+        title_label = tk.Label(
+            frame,
+            text="设置每轮时长",
+            bg="#fff9f2",
+            fg="#1d2731",
+            font=("Microsoft YaHei UI", 15, "bold"),
+        )
+        title_label.grid(row=0, column=0, columnspan=2, pady=(0, 14))
+
+        work_var = tk.StringVar(value=str(self.work_minutes))
+        walk_var = tk.StringVar(value=str(self.walk_minutes))
+        error_var = tk.StringVar(value="")
+
+        work_label = tk.Label(
+            frame,
+            text="工作时间（分钟）",
+            bg="#fff9f2",
+            fg="#33414f",
+            font=("Microsoft YaHei UI", 10),
+        )
+        work_label.grid(row=1, column=0, sticky="w", pady=6)
+
+        work_spinbox = tk.Spinbox(
+            frame,
+            from_=1,
+            to=180,
+            textvariable=work_var,
+            width=8,
+            font=("Microsoft YaHei UI", 10),
+            justify="center",
+        )
+        work_spinbox.grid(row=1, column=1, sticky="e", pady=6)
+
+        walk_label = tk.Label(
+            frame,
+            text="走动时间（分钟）",
+            bg="#fff9f2",
+            fg="#33414f",
+            font=("Microsoft YaHei UI", 10),
+        )
+        walk_label.grid(row=2, column=0, sticky="w", pady=6)
+
+        walk_spinbox = tk.Spinbox(
+            frame,
+            from_=1,
+            to=180,
+            textvariable=walk_var,
+            width=8,
+            font=("Microsoft YaHei UI", 10),
+            justify="center",
+        )
+        walk_spinbox.grid(row=2, column=1, sticky="e", pady=6)
+
+        error_label = tk.Label(
+            frame,
+            textvariable=error_var,
+            bg="#fff9f2",
+            fg="#b64040",
+            font=("Microsoft YaHei UI", 9),
+        )
+        error_label.grid(row=3, column=0, columnspan=2, pady=(8, 6))
+
+        button_row = tk.Frame(frame, bg="#fff9f2")
+        button_row.grid(row=4, column=0, columnspan=2, pady=(10, 0))
+
+        def save_settings() -> None:
+            try:
+                new_work_minutes = int(work_var.get())
+                new_walk_minutes = int(walk_var.get())
+            except ValueError:
+                error_var.set("请输入有效的整数分钟数。")
+                return
+
+            if new_work_minutes <= 0 or new_walk_minutes <= 0:
+                error_var.set("时间必须大于 0 分钟。")
+                return
+
+            was_running = self.running
+            self.work_minutes = new_work_minutes
+            self.walk_minutes = new_walk_minutes
+            self.remaining_seconds = (
+                self.work_minutes * 60 if self.phase == "work" else self.walk_minutes * 60
+            )
+            self.running = was_running
+            self._update_display()
+            self._close_popup(popup)
+
+        cancel_button = tk.Button(
+            button_row,
+            text="取消",
+            command=lambda: self._close_popup(popup),
+            bg="#e7e0d4",
+            fg="#1d2731",
+            activebackground="#ddd3c2",
+            relief="flat",
+            bd=0,
+            padx=18,
+            pady=8,
+            font=("Microsoft YaHei UI", 10),
+            cursor="hand2",
+        )
+        cancel_button.grid(row=0, column=0, padx=6)
+
+        save_button = tk.Button(
+            button_row,
+            text="保存",
+            command=save_settings,
+            bg="#2c6e63",
+            fg="white",
+            activebackground="#245b52",
+            activeforeground="white",
+            relief="flat",
+            bd=0,
+            padx=18,
+            pady=8,
+            font=("Microsoft YaHei UI", 10, "bold"),
+            cursor="hand2",
+        )
+        save_button.grid(row=0, column=1, padx=6)
+        self._present_window(popup, 300, 220)
+        work_spinbox.focus_set()
+        popup.bind("<Return>", lambda _event: save_settings())
+        popup.protocol("WM_DELETE_WINDOW", lambda: self._close_popup(popup))
+        popup.bind("<Escape>", lambda _event: self._close_popup(popup))
+
+
+def main() -> None:
+    root = tk.Tk()
+    app = StandUpTimerApp(root)
+    root.protocol("WM_DELETE_WINDOW", root.destroy)
+    root.mainloop()
+
+
+if __name__ == "__main__":
+    main()
