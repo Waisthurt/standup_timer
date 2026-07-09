@@ -83,7 +83,9 @@ class StandUpTimerApp:
         self.remaining_seconds = self.work_minutes * 60
         self.running = True
         self.completed_cycles = 0
-        self.total_walk_count = self._load_total_walk_count()
+        self.total_walk_count = 0
+        self.coins = 0
+        self._load_state()
         self.current_walk_counted = False
         self.active_popup: Optional[tk.Toplevel] = None
         self.action_labels: list[tk.Label] = []
@@ -276,7 +278,8 @@ class StandUpTimerApp:
             if count_walk_start:
                 self.completed_cycles += 1
                 self.total_walk_count += 1
-                self._save_total_walk_count()
+                self.coins += 1
+                self._save_state()
                 self.current_walk_counted = True
             else:
                 self.current_walk_counted = False
@@ -577,28 +580,183 @@ class StandUpTimerApp:
         if self.current_walk_counted:
             self.completed_cycles = max(0, self.completed_cycles - 1)
             self.total_walk_count = max(0, self.total_walk_count - 1)
-            self._save_total_walk_count()
+            self.coins = max(0, self.coins - 1)
+            self._save_state()
 
         self._switch_phase(count_walk_start=False)
         self._update_display()
 
-    def _load_total_walk_count(self) -> int:
+    def _load_state(self) -> None:
         try:
             data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
         except FileNotFoundError:
-            return 0
+            data = {}
         except (OSError, json.JSONDecodeError):
-            return 0
+            data = {}
 
         total_walk_count = data.get("total_walk_count", 0)
-        return total_walk_count if isinstance(total_walk_count, int) and total_walk_count >= 0 else 0
+        self.total_walk_count = total_walk_count if isinstance(total_walk_count, int) and total_walk_count >= 0 else 0
+        
+        coins = data.get("coins", 0)
+        self.coins = coins if isinstance(coins, int) and coins >= 0 else 0
 
-    def _save_total_walk_count(self) -> None:
-        data = {"total_walk_count": self.total_walk_count}
+    def _save_state(self) -> None:
+        data = {
+            "total_walk_count": self.total_walk_count,
+            "coins": self.coins
+        }
         try:
             STATE_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
         except OSError:
             pass
+
+    def open_shop(self) -> None:
+        popup = tk.Toplevel(self.root)
+        popup.title("商店")
+        popup.transient(self.root)
+        popup.withdraw()
+        popup.attributes("-topmost", True)
+        popup.resizable(False, False)
+        popup.configure(bg="#ffffff")
+
+        frame = tk.Frame(popup, bg="#ffffff", padx=int(18 * self.scale), pady=int(16 * self.scale))
+        frame.pack(fill="both", expand=True)
+
+        title_label = tk.Label(
+            frame,
+            text="能量商店",
+            bg="#ffffff",
+            fg="#1d2731",
+            font=("Microsoft YaHei UI", 14, "bold"),
+        )
+        title_label.pack(pady=(0, int(4 * self.scale)))
+
+        balance_var = tk.StringVar(value=f"我的余额: {self.coins} $")
+        balance_label = tk.Label(
+            frame,
+            textvariable=balance_var,
+            bg="#ffffff",
+            fg="#d99b26",
+            font=("Microsoft YaHei UI", 11, "bold"),
+        )
+        balance_label.pack(pady=(0, int(12 * self.scale)))
+
+        # 道具列表
+        items_frame = tk.Frame(frame, bg="#ffffff")
+        items_frame.pack(fill="both", expand=True)
+
+        status_var = tk.StringVar(value="")
+        status_label = tk.Label(
+            frame,
+            textvariable=status_var,
+            bg="#ffffff",
+            fg="#2c6e63",
+            font=("Microsoft YaHei UI", 9),
+        )
+        status_label.pack(pady=(int(6 * self.scale), 0))
+
+        items = [
+            {"name": "一杯咖啡", "desc": "工作必备热咖啡", "cost": 5},
+            {"name": "偷懒 10 分钟", "desc": "理直气壮地休息一下", "cost": 10},
+            {"name": "极简黑色皮肤", "desc": "解锁专属尊贵黑主题", "cost": 20},
+        ]
+
+        def redeem(item_name: str, cost: int) -> None:
+            if self.coins < cost:
+                status_label.configure(fg="#b64040")
+                status_var.set(f"余额不足！兑换 {item_name} 需要 {cost} $")
+                return
+
+            self.coins -= cost
+            self._save_state()
+            balance_var.set(f"我的余额: {self.coins} $")
+            status_label.configure(fg="#2c6e63")
+            status_var.set(f"兑换成功！已获得 {item_name} (-{cost} $)")
+
+        for index, item in enumerate(items):
+            row_frame = tk.Frame(items_frame, bg="#ffffff")
+            row_frame.pack(fill="x", pady=int(6 * self.scale))
+            row_frame.columnconfigure(0, weight=1)
+
+            # 左侧：名称与介绍
+            info_frame = tk.Frame(row_frame, bg="#ffffff")
+            info_frame.grid(row=0, column=0, sticky="w")
+
+            name_lbl = tk.Label(
+                info_frame,
+                text=item["name"],
+                bg="#ffffff",
+                fg="#2d3748",
+                font=("Microsoft YaHei UI", 9, "bold"),
+            )
+            name_lbl.pack(anchor="w")
+
+            desc_lbl = tk.Label(
+                info_frame,
+                text=item["desc"],
+                bg="#ffffff",
+                fg="#718096",
+                font=("Microsoft YaHei UI", 8),
+            )
+            desc_lbl.pack(anchor="w")
+
+            # 右侧：费用与按钮
+            btn_frame = tk.Frame(row_frame, bg="#ffffff")
+            btn_frame.grid(row=0, column=1, sticky="e")
+
+            cost_lbl = tk.Label(
+                btn_frame,
+                text=f"{item['cost']} $",
+                bg="#ffffff",
+                fg="#d99b26",
+                font=("Microsoft YaHei UI", 9, "bold"),
+                padx=int(6 * self.scale),
+            )
+            cost_lbl.pack(side="left")
+
+            btn = tk.Button(
+                btn_frame,
+                text="兑换",
+                bg="#2c6e63",
+                fg="white",
+                activebackground="#205249",
+                activeforeground="white",
+                relief="flat",
+                bd=0,
+                highlightthickness=0,
+                padx=int(10 * self.scale),
+                pady=int(4 * self.scale),
+                font=("Microsoft YaHei UI", 8, "bold"),
+                cursor="hand2",
+                command=lambda name=item["name"], cost=item["cost"]: redeem(name, cost),
+            )
+            btn.pack(side="left")
+            btn.bind("<Enter>", lambda _e, b=btn: b.configure(bg="#205249"))
+            btn.bind("<Leave>", lambda _e, b=btn: b.configure(bg="#2c6e63"))
+
+        close_btn = tk.Button(
+            frame,
+            text="关闭",
+            command=lambda: self._close_popup(popup),
+            bg="#e7e0d4",
+            fg="#1d2731",
+            activebackground="#ddd3c2",
+            relief="flat",
+            bd=0,
+            highlightthickness=0,
+            padx=int(18 * self.scale),
+            pady=int(6 * self.scale),
+            font=("Microsoft YaHei UI", 9),
+            cursor="hand2",
+        )
+        close_btn.pack(pady=(int(10 * self.scale), 0))
+        close_btn.bind("<Enter>", lambda _e: close_btn.configure(bg="#ddd3c2"))
+        close_btn.bind("<Leave>", lambda _e: close_btn.configure(bg="#e7e0d4"))
+
+        self._present_window(popup, int(300 * self.scale), int(290 * self.scale))
+
+        popup.protocol("WM_DELETE_WINDOW", lambda: self._close_popup(popup))
+        popup.bind("<Escape>", lambda _event: self._close_popup(popup))
 
     def open_settings(self) -> None:
         popup = tk.Toplevel(self.root)
@@ -710,6 +868,10 @@ class StandUpTimerApp:
             self._update_display()
             self._close_popup(popup)
 
+        button_row.columnconfigure(0, weight=1)
+        button_row.columnconfigure(1, weight=1)
+        button_row.columnconfigure(2, weight=1)
+
         cancel_button = tk.Button(
             button_row,
             text="取消",
@@ -725,9 +887,28 @@ class StandUpTimerApp:
             font=("Microsoft YaHei UI", 10),
             cursor="hand2",
         )
-        cancel_button.grid(row=0, column=0, padx=int(8 * self.scale))
+        cancel_button.grid(row=0, column=0, padx=int(6 * self.scale))
         cancel_button.bind("<Enter>", lambda _e: cancel_button.configure(bg="#ddd3c2"))
         cancel_button.bind("<Leave>", lambda _e: cancel_button.configure(bg="#e7e0d4"))
+
+        shop_button = tk.Button(
+            button_row,
+            text="商店",
+            command=self.open_shop,
+            bg="#d99b26",
+            fg="white",
+            activebackground="#be831b",
+            relief="flat",
+            bd=0,
+            highlightthickness=0,
+            padx=int(18 * self.scale),
+            pady=int(8 * self.scale),
+            font=("Microsoft YaHei UI", 10, "bold"),
+            cursor="hand2",
+        )
+        shop_button.grid(row=0, column=1, padx=int(6 * self.scale))
+        shop_button.bind("<Enter>", lambda _e: shop_button.configure(bg="#be831b"))
+        shop_button.bind("<Leave>", lambda _e: shop_button.configure(bg="#d99b26"))
 
         save_button = tk.Button(
             button_row,
@@ -745,11 +926,11 @@ class StandUpTimerApp:
             font=("Microsoft YaHei UI", 10, "bold"),
             cursor="hand2",
         )
-        save_button.grid(row=0, column=1, padx=int(8 * self.scale))
+        save_button.grid(row=0, column=2, padx=int(6 * self.scale))
         save_button.bind("<Enter>", lambda _e: save_button.configure(bg="#205249"))
         save_button.bind("<Leave>", lambda _e: save_button.configure(bg="#2c6e63"))
 
-        self._present_window(popup, int(310 * self.scale), int(240 * self.scale))
+        self._present_window(popup, int(340 * self.scale), int(240 * self.scale))
         work_spinbox.focus_set()
         popup.bind("<Return>", lambda _event: save_settings())
         popup.protocol("WM_DELETE_WINDOW", lambda: self._close_popup(popup))
