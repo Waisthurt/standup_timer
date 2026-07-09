@@ -297,7 +297,7 @@ class StandUpTimerApp:
 
     def _show_popup(self, title: str, message: str, accent: str) -> None:
         popup = tk.Toplevel(self.root)
-        popup.title(title)
+        popup.title("提醒")
         popup.transient(self.root)
         popup.withdraw()
         popup.attributes("-topmost", True)
