@@ -1,6 +1,6 @@
 {
-  "total_walk_count": 35,
-  "coins": 23,
+  "total_walk_count": 38,
+  "coins": 2,
   "unlocked_themes": [
     {
       "id": "default",
@@ -27,7 +27,33 @@
       "popup_work_fg": "#2a0089",
       "popup_walk_bg": "#43df54",
       "popup_walk_fg": "#101d02"
+    },
+    {
+      "id": "custom_2_9215",
+      "name": "随机主题 2",
+      "work_bg": "#bacac7",
+      "work_fg": "#2e3737",
+      "walk_bg": "#df6986",
+      "walk_fg": "#f2fffb",
+      "title_bg": "#16ecbb",
+      "popup_work_bg": "#a6bbb6",
+      "popup_work_fg": "#201e20",
+      "popup_walk_bg": "#e85693",
+      "popup_walk_fg": "#e7ffef"
+    },
+    {
+      "id": "custom_3_1465",
+      "name": "随机主题 3",
+      "work_bg": "#81f5be",
+      "work_fg": "#820c83",
+      "walk_bg": "#044c74",
+      "walk_fg": "#8fdd0f",
+      "title_bg": "#dc55ed",
+      "popup_work_bg": "#73eab8",
+      "popup_work_fg": "#87007d",
+      "popup_walk_bg": "#18387b",
+      "popup_walk_fg": "#7cf628"
     }
   ],
-  "current_theme_id": "default"
+  "current_theme_id": "custom_2_9215"
 }

@@ -857,9 +857,12 @@ class StandUpTimerApp:
             balance_var.set(f"我的余额: {self.coins} $")
             refresh_theme_list()
 
+            # 自动滚动到列表底部展示新主题
+            canvas.update_idletasks()
+            canvas.yview_moveto(1.0)
+
             status_label.configure(fg="#2c6e63")
             status_var.set(f"抽取成功！已应用：{theme_name}")
-            refresh_theme_list()
 
         draw_btn = tk.Button(
             draw_frame,
@@ -916,6 +919,19 @@ class StandUpTimerApp:
         canvas.configure(yscrollcommand=scrollbar.set)
         canvas.pack(side="left", fill="both", expand=True)
         scrollbar.pack(side="right", fill="y")
+
+        # 鼠标滚轮事件绑定（Windows 系统）
+        def _on_mousewheel(event):
+            canvas.yview_scroll(int(-1 * (event.delta / 120)), "units")
+            
+        def _bind_mousewheel(event):
+            canvas.bind_all("<MouseWheel>", _on_mousewheel)
+            
+        def _unbind_mousewheel(event):
+            canvas.unbind_all("<MouseWheel>")
+            
+        canvas.bind("<Enter>", _bind_mousewheel)
+        canvas.bind("<Leave>", _unbind_mousewheel)
 
         def refresh_theme_list():
             for child in scrollable_frame.winfo_children():
