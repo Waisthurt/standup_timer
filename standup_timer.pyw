@@ -308,10 +308,11 @@ class StandUpTimerApp:
             else:
                 self.current_walk_counted = False
             self.walk_skipped = False
+            # 工作阶段结束，即将开始走动，因此使用 walk 配色的弹窗，并且底色和文字色反转
             self._show_popup(
                 title="该起来走动了",
                 message=f"你已经连续工作了 {self.work_minutes} 分钟。\n现在起来走动 {self.walk_minutes} 分钟吧。",
-                phase_type="work"
+                phase_type="walk"
             )
         else:
             self.phase = "work"
@@ -329,10 +330,11 @@ class StandUpTimerApp:
                 msg = f"{self.walk_minutes} 分钟到了。\n现在可以回来开始下一轮工作了。"
                 on_dismiss = None
 
+            # 走动阶段结束，即将开始工作，因此使用 work 配色的弹窗，并且底色和文字色反转
             self._show_popup(
                 title="走动时间结束",
                 message=msg,
-                phase_type="walk",
+                phase_type="work",
                 on_dismiss=on_dismiss,
             )
 
@@ -381,6 +383,9 @@ class StandUpTimerApp:
             if not bg or not fg:
                 bg = self._get_similar_color(theme["walk_bg"], offset=20)
                 fg = self._get_similar_contrasting_color(bg, theme["walk_fg"])
+
+        # 字体颜色和背景颜色反转，变成高端的深底浅字/暗卡片风格
+        bg, fg = fg, bg
 
         popup.configure(bg=bg)
 
