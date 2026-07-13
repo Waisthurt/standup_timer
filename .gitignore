@@ -1,0 +1,8 @@
+# Python Caches
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Local State / Database (Exclude to let users start with a clean slate)
+standup_timer_state.json
