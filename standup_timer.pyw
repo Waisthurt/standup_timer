@@ -1,6 +1,7 @@
 import ctypes
 import json
 from pathlib import Path
+import random
 import sys
 import tkinter as tk
 from tkinter import ttk
@@ -50,6 +51,16 @@ PHASE_COLORS = {
         "action_fg": "#1e5133",
         "action_hover": "#163d27",
     },
+}
+
+DEFAULT_THEME = {
+    "id": "default",
+    "name": "默认经典",
+    "work_bg": "#dcebff",
+    "work_fg": "#204a87",
+    "walk_bg": "#dff5e4",
+    "walk_fg": "#256642",
+    "title_bg": "#1f2c6c"
 }
 
 
@@ -127,15 +138,15 @@ class StandUpTimerApp:
         )
 
     def _build_ui(self) -> None:
-        shell = tk.Frame(self.root, bg="#1f2c6c", padx=1, pady=1)
-        shell.pack(fill="both", expand=True)
+        self.shell = tk.Frame(self.root, bg="#1f2c6c", padx=1, pady=1)
+        self.shell.pack(fill="both", expand=True)
 
-        title_bar = tk.Frame(shell, bg="#1f2c6c", height=int(24 * self.scale))
-        title_bar.pack(fill="x")
-        title_bar.pack_propagate(False)
+        self.title_bar = tk.Frame(self.shell, bg="#1f2c6c", height=int(24 * self.scale))
+        self.title_bar.pack(fill="x")
+        self.title_bar.pack_propagate(False)
 
-        title_label = tk.Label(
-            title_bar,
+        self.title_label = tk.Label(
+            self.title_bar,
             text="久坐提醒",
             bg="#1f2c6c",
             fg="white",
@@ -143,10 +154,10 @@ class StandUpTimerApp:
             padx=int(6 * self.scale),
             pady=0,
         )
-        title_label.pack(side="left", fill="y")
+        self.title_label.pack(side="left", fill="y")
 
         self.close_label = tk.Label(
-            title_bar,
+            self.title_bar,
             text="✕",
             bg="#1f2c6c",
             fg="white",
@@ -158,10 +169,10 @@ class StandUpTimerApp:
         self.close_label.pack(side="right", fill="y")
         self.close_label.bind("<Button-1>", lambda _event: self.root.destroy())
         self.close_label.bind("<Enter>", lambda _event: self.close_label.configure(bg="#b64040"))
-        self.close_label.bind("<Leave>", lambda _event: self.close_label.configure(bg="#1f2c6c"))
+        self.close_label.bind("<Leave>", lambda _event: self.close_label.configure(bg=self._get_current_theme()["title_bg"]))
 
         self.minimize_label = tk.Label(
-            title_bar,
+            self.title_bar,
             text="—",
             bg="#1f2c6c",
             fg="white",
@@ -172,17 +183,17 @@ class StandUpTimerApp:
         )
         self.minimize_label.pack(side="right", fill="y")
         self.minimize_label.bind("<Button-1>", lambda _event: self._minimize_window())
-        self.minimize_label.bind("<Enter>", lambda _event: self.minimize_label.configure(bg="#31448f"))
-        self.minimize_label.bind("<Leave>", lambda _event: self.minimize_label.configure(bg="#1f2c6c"))
+        self.minimize_label.bind("<Enter>", lambda _event: self.minimize_label.configure(bg=self._get_hover_color(self._get_current_theme()["title_bg"])))
+        self.minimize_label.bind("<Leave>", lambda _event: self.minimize_label.configure(bg=self._get_current_theme()["title_bg"]))
 
-        title_bar.bind("<ButtonPress-1>", self._start_window_drag)
-        title_bar.bind("<B1-Motion>", self._drag_window)
-        title_label.bind("<ButtonPress-1>", self._start_window_drag)
-        title_label.bind("<B1-Motion>", self._drag_window)
+        self.title_bar.bind("<ButtonPress-1>", self._start_window_drag)
+        self.title_bar.bind("<B1-Motion>", self._drag_window)
+        self.title_label.bind("<ButtonPress-1>", self._start_window_drag)
+        self.title_label.bind("<B1-Motion>", self._drag_window)
 
         p_x = int(6 * self.scale)
         p_y = int(2 * self.scale)
-        container = ttk.Frame(shell, style="Root.TFrame", padding=(p_x, p_y, p_x, p_y))
+        container = ttk.Frame(self.shell, style="Root.TFrame", padding=(p_x, p_y, p_x, p_y))
         container.pack(fill="both", expand=True)
         container.columnconfigure(0, weight=1)
 
@@ -223,11 +234,12 @@ class StandUpTimerApp:
         skip_label.grid(row=0, column=3, padx=btn_padx, pady=btn_pady, sticky="ew")
 
     def _create_action_label(self, parent: tk.Frame, text: str, command) -> tk.Label:
+        theme = self._get_current_theme()
         label = tk.Label(
             parent,
             text=text,
-            bg=PHASE_COLORS["work"]["bg"],
-            fg=PHASE_COLORS["work"]["action_fg"],
+            bg=theme["work_bg"],
+            fg=theme["work_fg"],
             font=("Microsoft YaHei UI", 8),
             cursor="hand2",
             padx=int(2 * self.scale),
@@ -241,8 +253,16 @@ class StandUpTimerApp:
         return label
 
     def _set_action_hover(self, label: tk.Label, hovered: bool) -> None:
-        colors = PHASE_COLORS[self.phase]
-        label.configure(fg=colors["action_hover"] if hovered else colors["action_fg"])
+        theme = self._get_current_theme()
+        if self.phase == "work":
+            fg = theme["work_fg"]
+        else:
+            fg = theme["walk_fg"]
+        
+        if hovered:
+            label.configure(fg=self._get_hover_color(fg))
+        else:
+            label.configure(fg=fg)
 
     def _start_window_drag(self, event: tk.Event) -> None:
         self.drag_start_x = event.x_root - self.root.winfo_x()
@@ -556,27 +576,69 @@ class StandUpTimerApp:
         self.total_label.config(text=f"总走动:{self.total_walk_count}")
         self.toggle_button.config(text="暂停" if self.running else "开始")
 
+    def _get_current_theme(self) -> dict:
+        for t in getattr(self, "unlocked_themes", [DEFAULT_THEME]):
+            if t["id"] == getattr(self, "current_theme_id", "default"):
+                return t
+        return DEFAULT_THEME
+
+    def _get_luminance(self, hex_color: str) -> float:
+        hex_color = hex_color.lstrip('#')
+        r = int(hex_color[0:2], 16)
+        g = int(hex_color[2:4], 16)
+        b = int(hex_color[4:6], 16)
+        return (0.299 * r + 0.587 * g + 0.114 * b) / 255
+
+    def _get_contrast_color(self, hex_color: str) -> str:
+        return "#000000" if self._get_luminance(hex_color) > 0.5 else "#ffffff"
+
+    def _generate_contrasting_color(self, bg_hex: str) -> str:
+        bg_lum = self._get_luminance(bg_hex)
+        for _ in range(50):
+            color = "#" + "".join(random.choice("0123456789abcdef") for _ in range(6))
+            color_lum = self._get_luminance(color)
+            if abs(color_lum - bg_lum) > 0.4:
+                return color
+        return "#000000" if bg_lum > 0.5 else "#ffffff"
+
+    def _get_hover_color(self, hex_color: str) -> str:
+        hex_color = hex_color.lstrip('#')
+        r = int(hex_color[0:2], 16)
+        g = int(hex_color[2:4], 16)
+        b = int(hex_color[4:6], 16)
+        lum = (0.299 * r + 0.587 * g + 0.114 * b) / 255
+        shift = -30 if lum > 0.5 else 30
+        nr = max(0, min(255, r + shift))
+        ng = max(0, min(255, g + shift))
+        nb = max(0, min(255, b + shift))
+        return f"#{nr:02x}{ng:02x}{nb:02x}"
+
     def _apply_phase_theme(self) -> None:
-        colors = PHASE_COLORS[self.phase]
-        self.root.configure(bg=colors["bg"])
-        self.style.configure("Root.TFrame", background=colors["bg"])
-        self.style.configure(
-            "Phase.TLabel",
-            background=colors["bg"],
-            foreground=colors["phase_fg"],
-        )
-        self.style.configure(
-            "Time.TLabel",
-            background=colors["bg"],
-            foreground=colors["time_fg"],
-        )
-        self.style.configure(
-            "Info.TLabel",
-            background=colors["bg"],
-            foreground=colors["info_fg"],
-        )
+        theme = self._get_current_theme()
+        if self.phase == "work":
+            bg = theme["work_bg"]
+            fg = theme["work_fg"]
+        else:
+            bg = theme["walk_bg"]
+            fg = theme["walk_fg"]
+
+        title_bg = theme["title_bg"]
+        title_fg = self._get_contrast_color(title_bg)
+
+        self.shell.configure(bg=title_bg)
+        self.title_bar.configure(bg=title_bg)
+        self.title_label.configure(bg=title_bg, fg=title_fg)
+        self.minimize_label.configure(bg=title_bg, fg=title_fg)
+        self.close_label.configure(bg=title_bg, fg=title_fg)
+
+        self.root.configure(bg=bg)
+        self.style.configure("Root.TFrame", background=bg)
+        self.style.configure("Phase.TLabel", background=bg, foreground=fg)
+        self.style.configure("Time.TLabel", background=bg, foreground=fg)
+        self.style.configure("Info.TLabel", background=bg, foreground=fg)
+        
         for label in self.action_labels:
-            label.configure(bg=colors["bg"], fg=colors["action_fg"])
+            label.configure(bg=bg, fg=fg)
 
     def toggle_running(self) -> None:
         self.running = not self.running
@@ -624,10 +686,15 @@ class StandUpTimerApp:
             self.coins = self.total_walk_count
             self._save_state()
 
+        self.unlocked_themes = data.get("unlocked_themes", [DEFAULT_THEME])
+        self.current_theme_id = data.get("current_theme_id", "default")
+
     def _save_state(self) -> None:
         data = {
             "total_walk_count": self.total_walk_count,
-            "coins": self.coins
+            "coins": self.coins,
+            "unlocked_themes": self.unlocked_themes,
+            "current_theme_id": self.current_theme_id
         }
         try:
             STATE_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
@@ -636,24 +703,24 @@ class StandUpTimerApp:
 
     def open_shop(self) -> None:
         popup = tk.Toplevel(self.root)
-        popup.title("商店")
+        popup.title("主题商店")
         popup.transient(self.root)
         popup.withdraw()
         popup.attributes("-topmost", True)
         popup.resizable(False, False)
         popup.configure(bg="#ffffff")
 
-        frame = tk.Frame(popup, bg="#ffffff", padx=int(18 * self.scale), pady=int(16 * self.scale))
+        frame = tk.Frame(popup, bg="#ffffff", padx=int(18 * self.scale), pady=int(14 * self.scale))
         frame.pack(fill="both", expand=True)
 
         title_label = tk.Label(
             frame,
-            text="能量商店",
+            text="主题商店",
             bg="#ffffff",
             fg="#1d2731",
-            font=("Microsoft YaHei UI", 14, "bold"),
+            font=("Microsoft YaHei UI", 13, "bold"),
         )
-        title_label.pack(pady=(0, int(4 * self.scale)))
+        title_label.pack(pady=(0, int(2 * self.scale)))
 
         balance_var = tk.StringVar(value=f"我的余额: {self.coins} $")
         balance_label = tk.Label(
@@ -663,100 +730,210 @@ class StandUpTimerApp:
             fg="#d99b26",
             font=("Microsoft YaHei UI", 11, "bold"),
         )
-        balance_label.pack(pady=(0, int(12 * self.scale)))
+        balance_label.pack(pady=(0, int(10 * self.scale)))
 
-        # 道具列表
-        items_frame = tk.Frame(frame, bg="#ffffff")
-        items_frame.pack(fill="both", expand=True)
-
-        status_var = tk.StringVar(value="")
-        status_label = tk.Label(
+        # 抽奖区域
+        draw_frame = tk.LabelFrame(
             frame,
+            text="抽取随机主题",
+            bg="#ffffff",
+            fg="#4a5568",
+            font=("Microsoft YaHei UI", 9, "bold"),
+            padx=int(10 * self.scale),
+            pady=int(8 * self.scale),
+            bd=1,
+            relief="solid"
+        )
+        draw_frame.pack(fill="x", pady=(0, int(10 * self.scale)))
+
+        status_var = tk.StringVar(value="花费 12 $ 随机抽取一个色彩斑斓的主题")
+        status_label = tk.Label(
+            draw_frame,
             textvariable=status_var,
             bg="#ffffff",
-            fg="#2c6e63",
-            font=("Microsoft YaHei UI", 9),
+            fg="#718096",
+            font=("Microsoft YaHei UI", 8),
+            wraplength=int(260 * self.scale)
         )
-        status_label.pack(pady=(int(6 * self.scale), 0))
+        status_label.pack(side="left", fill="both", expand=True)
 
-        items = [
-            {"name": "一杯咖啡", "desc": "工作必备热咖啡", "cost": 5},
-            {"name": "偷懒 10 分钟", "desc": "理直气壮地休息一下", "cost": 10},
-            {"name": "极简黑色皮肤", "desc": "解锁专属尊贵黑主题", "cost": 20},
-        ]
-
-        def redeem(item_name: str, cost: int) -> None:
-            if self.coins < cost:
+        def draw_theme() -> None:
+            price = 12
+            if self.coins < price:
                 status_label.configure(fg="#b64040")
-                status_var.set(f"余额不足！兑换 {item_name} 需要 {cost} $")
+                status_var.set("余额不足！需要 12 $ 才能抽取")
                 return
 
-            self.coins -= cost
+            self.coins -= price
+
+            # 随机生成颜色
+            def rand_color():
+                return "#" + "".join(random.choice("0123456789abcdef") for _ in range(6))
+
+            work_bg = rand_color()
+            work_fg = self._generate_contrasting_color(work_bg)
+            walk_bg = rand_color()
+            walk_fg = self._generate_contrasting_color(walk_bg)
+            title_bg = rand_color()
+
+            theme_index = len(self.unlocked_themes)
+            theme_name = f"随机主题 {theme_index}"
+            theme_id = f"custom_{theme_index}_{random.randint(1000, 9999)}"
+
+            new_theme = {
+                "id": theme_id,
+                "name": theme_name,
+                "work_bg": work_bg,
+                "work_fg": work_fg,
+                "walk_bg": walk_bg,
+                "walk_fg": walk_fg,
+                "title_bg": title_bg
+            }
+
+            self.unlocked_themes.append(new_theme)
+            self.current_theme_id = theme_id
+
             self._save_state()
+            self._update_display()
             balance_var.set(f"我的余额: {self.coins} $")
+
             status_label.configure(fg="#2c6e63")
-            status_var.set(f"兑换成功！已获得 {item_name} (-{cost} $)")
+            status_var.set(f"抽取成功！已应用：{theme_name}")
+            refresh_theme_list()
 
-        for index, item in enumerate(items):
-            row_frame = tk.Frame(items_frame, bg="#ffffff")
-            row_frame.pack(fill="x", pady=int(6 * self.scale))
-            row_frame.columnconfigure(0, weight=1)
+        draw_btn = tk.Button(
+            draw_frame,
+            text="抽取",
+            bg="#d99b26",
+            fg="white",
+            activebackground="#be831b",
+            activeforeground="white",
+            relief="flat",
+            bd=0,
+            highlightthickness=0,
+            padx=int(14 * self.scale),
+            pady=int(6 * self.scale),
+            font=("Microsoft YaHei UI", 9, "bold"),
+            cursor="hand2",
+            command=draw_theme
+        )
+        draw_btn.pack(side="right")
+        draw_btn.bind("<Enter>", lambda _e: draw_btn.configure(bg="#be831b"))
+        draw_btn.bind("<Leave>", lambda _e: draw_btn.configure(bg="#d99b26"))
 
-            # 左侧：名称与介绍
-            info_frame = tk.Frame(row_frame, bg="#ffffff")
-            info_frame.grid(row=0, column=0, sticky="w")
+        # 已解锁列表标题
+        list_lbl = tk.Label(
+            frame,
+            text="已解锁的主题",
+            bg="#ffffff",
+            fg="#2d3748",
+            font=("Microsoft YaHei UI", 9, "bold"),
+            anchor="w"
+        )
+        list_lbl.pack(fill="x", pady=(0, int(2 * self.scale)))
 
-            name_lbl = tk.Label(
-                info_frame,
-                text=item["name"],
-                bg="#ffffff",
-                fg="#2d3748",
-                font=("Microsoft YaHei UI", 9, "bold"),
-            )
-            name_lbl.pack(anchor="w")
+        # 已解锁主题容器
+        list_container = tk.Frame(frame, bg="#ffffff", bd=1, relief="solid")
+        list_container.pack(fill="both", expand=True, pady=(0, int(10 * self.scale)))
 
-            desc_lbl = tk.Label(
-                info_frame,
-                text=item["desc"],
-                bg="#ffffff",
-                fg="#718096",
-                font=("Microsoft YaHei UI", 8),
-            )
-            desc_lbl.pack(anchor="w")
+        canvas = tk.Canvas(list_container, bg="#ffffff", highlightthickness=0)
+        scrollbar = ttk.Scrollbar(list_container, orient="vertical", command=canvas.yview)
+        scrollable_frame = tk.Frame(canvas, bg="#ffffff")
 
-            # 右侧：费用与按钮
-            btn_frame = tk.Frame(row_frame, bg="#ffffff")
-            btn_frame.grid(row=0, column=1, sticky="e")
+        # 调整宽度自适应
+        canvas_frame_id = canvas.create_window((0, 0), window=scrollable_frame, anchor="nw")
+        
+        def on_canvas_configure(event):
+            canvas.itemconfig(canvas_frame_id, width=event.width)
+            
+        canvas.bind("<Configure>", on_canvas_configure)
 
-            cost_lbl = tk.Label(
-                btn_frame,
-                text=f"{item['cost']} $",
-                bg="#ffffff",
-                fg="#d99b26",
-                font=("Microsoft YaHei UI", 9, "bold"),
-                padx=int(6 * self.scale),
-            )
-            cost_lbl.pack(side="left")
+        scrollable_frame.bind(
+            "<Configure>",
+            lambda e: canvas.configure(scrollregion=canvas.bbox("all"))
+        )
 
-            btn = tk.Button(
-                btn_frame,
-                text="兑换",
-                bg="#2c6e63",
-                fg="white",
-                activebackground="#205249",
-                activeforeground="white",
-                relief="flat",
-                bd=0,
-                highlightthickness=0,
-                padx=int(10 * self.scale),
-                pady=int(4 * self.scale),
-                font=("Microsoft YaHei UI", 8, "bold"),
-                cursor="hand2",
-                command=lambda name=item["name"], cost=item["cost"]: redeem(name, cost),
-            )
-            btn.pack(side="left")
-            btn.bind("<Enter>", lambda _e, b=btn: b.configure(bg="#205249"))
-            btn.bind("<Leave>", lambda _e, b=btn: b.configure(bg="#2c6e63"))
+        canvas.configure(yscrollcommand=scrollbar.set)
+        canvas.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+
+        def refresh_theme_list():
+            for child in scrollable_frame.winfo_children():
+                child.destroy()
+
+            for theme in self.unlocked_themes:
+                theme_row = tk.Frame(scrollable_frame, bg="#ffffff", pady=int(5 * self.scale))
+                theme_row.pack(fill="x", expand=True, padx=int(4 * self.scale))
+                
+                # 名称
+                lbl = tk.Label(
+                    theme_row,
+                    text=theme["name"],
+                    bg="#ffffff",
+                    fg="#2d3748",
+                    font=("Microsoft YaHei UI", 9, "bold"),
+                    anchor="w",
+                    width=10
+                )
+                lbl.pack(side="left", padx=int(4 * self.scale))
+
+                # 色块预览
+                preview = tk.Frame(theme_row, bg="#ffffff")
+                preview.pack(side="left", padx=int(4 * self.scale))
+                # 展示5个关键底色和字色
+                for key in ["title_bg", "work_bg", "work_fg", "walk_bg", "walk_fg"]:
+                    swatch = tk.Frame(
+                        preview,
+                        bg=theme[key],
+                        width=int(10 * self.scale),
+                        height=int(10 * self.scale),
+                        relief="solid",
+                        bd=1
+                    )
+                    swatch.pack(side="left", padx=int(1 * self.scale))
+                    swatch.pack_propagate(False)
+
+                # 操作按钮
+                btn_frame = tk.Frame(theme_row, bg="#ffffff")
+                btn_frame.pack(side="right", padx=int(4 * self.scale))
+
+                if theme["id"] == self.current_theme_id:
+                    status_lbl = tk.Label(
+                        btn_frame,
+                        text="使用中",
+                        bg="#ffffff",
+                        fg="#2c6e63",
+                        font=("Microsoft YaHei UI", 9, "bold")
+                    )
+                    status_lbl.pack(side="right")
+                else:
+                    def apply_theme(t_id=theme["id"]):
+                        self.current_theme_id = t_id
+                        self._save_state()
+                        self._update_display()
+                        refresh_theme_list()
+
+                    use_btn = tk.Button(
+                        btn_frame,
+                        text="使用",
+                        bg="#2c6e63",
+                        fg="white",
+                        activebackground="#205249",
+                        activeforeground="white",
+                        relief="flat",
+                        bd=0,
+                        highlightthickness=0,
+                        padx=int(8 * self.scale),
+                        pady=int(2 * self.scale),
+                        font=("Microsoft YaHei UI", 8, "bold"),
+                        cursor="hand2",
+                        command=apply_theme
+                    )
+                    use_btn.pack(side="right")
+                    use_btn.bind("<Enter>", lambda _e, b=use_btn: b.configure(bg="#205249"))
+                    use_btn.bind("<Leave>", lambda _e, b=use_btn: b.configure(bg="#2c6e63"))
+
+        refresh_theme_list()
 
         close_btn = tk.Button(
             frame,
@@ -773,11 +950,11 @@ class StandUpTimerApp:
             font=("Microsoft YaHei UI", 9),
             cursor="hand2",
         )
-        close_btn.pack(pady=(int(10 * self.scale), 0))
+        close_btn.pack(pady=(0, 0))
         close_btn.bind("<Enter>", lambda _e: close_btn.configure(bg="#ddd3c2"))
         close_btn.bind("<Leave>", lambda _e: close_btn.configure(bg="#e7e0d4"))
 
-        self._present_window(popup, int(300 * self.scale), int(290 * self.scale))
+        self._present_window(popup, int(320 * self.scale), int(380 * self.scale))
 
         popup.protocol("WM_DELETE_WINDOW", lambda: self._close_popup(popup))
         popup.bind("<Escape>", lambda _event: self._close_popup(popup))
