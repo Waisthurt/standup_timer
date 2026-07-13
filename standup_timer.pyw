@@ -142,7 +142,7 @@ class StandUpTimerApp:
         )
 
     def _build_ui(self) -> None:
-        self.shell = tk.Frame(self.root, bg="#1f2c6c", padx=1, pady=1)
+        self.shell = tk.Frame(self.root, bg="#1f2c6c", padx=0, pady=0)
         self.shell.pack(fill="both", expand=True)
 
         self.title_bar = tk.Frame(self.shell, bg="#1f2c6c", height=int(24 * self.scale))

@@ -1,4 +1,33 @@
 {
   "total_walk_count": 35,
-  "coins": 35
+  "coins": 23,
+  "unlocked_themes": [
+    {
+      "id": "default",
+      "name": "默认经典",
+      "work_bg": "#dcebff",
+      "work_fg": "#204a87",
+      "walk_bg": "#dff5e4",
+      "walk_fg": "#256642",
+      "title_bg": "#1f2c6c",
+      "popup_work_bg": "#eef5ff",
+      "popup_work_fg": "#1c3f73",
+      "popup_walk_bg": "#eafaf0",
+      "popup_walk_fg": "#205738"
+    },
+    {
+      "id": "custom_1_4641",
+      "name": "随机主题 1",
+      "work_bg": "#998ac3",
+      "work_fg": "#3d1384",
+      "walk_bg": "#3ed449",
+      "walk_fg": "#023009",
+      "title_bg": "#b2255d",
+      "popup_work_bg": "#a691d6",
+      "popup_work_fg": "#2a0089",
+      "popup_walk_bg": "#43df54",
+      "popup_walk_fg": "#101d02"
+    }
+  ],
+  "current_theme_id": "custom_1_4641"
 }
