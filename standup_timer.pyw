@@ -345,6 +345,21 @@ class StandUpTimerApp:
                 return candidate
         return "#1a202c" if bg_lum > 0.5 else "#f7fafc"
 
+    def _get_similar_color(self, hex_color: str, offset: int = 20) -> str:
+        hex_color = hex_color.lstrip('#')
+        r = int(hex_color[0:2], 16)
+        g = int(hex_color[2:4], 16)
+        b = int(hex_color[4:6], 16)
+        
+        dr = random.choice([-1, 1]) * random.randint(5, offset)
+        dg = random.choice([-1, 1]) * random.randint(5, offset)
+        db = random.choice([-1, 1]) * random.randint(5, offset)
+        
+        nr = max(0, min(255, r + dr))
+        ng = max(0, min(255, g + dg))
+        nb = max(0, min(255, b + db))
+        return f"#{nr:02x}{ng:02x}{nb:02x}"
+
     def _show_popup(self, title: str, message: str, phase_type: str, on_dismiss=None) -> None:
         popup = tk.Toplevel(self.root)
         popup.title("提醒")
@@ -835,6 +850,7 @@ class StandUpTimerApp:
             self._save_state()
             self._update_display()
             balance_var.set(f"我的余额: {self.coins} $")
+            refresh_theme_list()
 
             status_label.configure(fg="#2c6e63")
             status_var.set(f"抽取成功！已应用：{theme_name}")
