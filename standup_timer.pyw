@@ -60,7 +60,11 @@ DEFAULT_THEME = {
     "work_fg": "#204a87",
     "walk_bg": "#dff5e4",
     "walk_fg": "#256642",
-    "title_bg": "#1f2c6c"
+    "title_bg": "#1f2c6c",
+    "popup_work_bg": "#eef5ff",
+    "popup_work_fg": "#1c3f73",
+    "popup_walk_bg": "#eafaf0",
+    "popup_walk_fg": "#205738"
 }
 
 
@@ -307,7 +311,7 @@ class StandUpTimerApp:
             self._show_popup(
                 title="该起来走动了",
                 message=f"你已经连续工作了 {self.work_minutes} 分钟。\n现在起来走动 {self.walk_minutes} 分钟吧。",
-                accent="#b85c38",
+                phase_type="work"
             )
         else:
             self.phase = "work"
@@ -328,30 +332,54 @@ class StandUpTimerApp:
             self._show_popup(
                 title="走动时间结束",
                 message=msg,
-                accent="#2c6e63",
+                phase_type="walk",
                 on_dismiss=on_dismiss,
             )
 
-    def _show_popup(self, title: str, message: str, accent: str, on_dismiss=None) -> None:
+    def _get_similar_contrasting_color(self, bg_hex: str, base_fg_hex: str) -> str:
+        bg_lum = self._get_luminance(bg_hex)
+        for _ in range(50):
+            candidate = self._get_similar_color(base_fg_hex, offset=25)
+            cand_lum = self._get_luminance(candidate)
+            if abs(cand_lum - bg_lum) > 0.4:
+                return candidate
+        return "#1a202c" if bg_lum > 0.5 else "#f7fafc"
+
+    def _show_popup(self, title: str, message: str, phase_type: str, on_dismiss=None) -> None:
         popup = tk.Toplevel(self.root)
         popup.title("提醒")
         popup.transient(self.root)
         popup.withdraw()
         popup.attributes("-topmost", True)
         popup.resizable(False, False)
-        popup.configure(bg="#ffffff")
 
-        frame = tk.Frame(popup, bg="#ffffff", padx=int(20 * self.scale), pady=int(18 * self.scale))
+        theme = self._get_current_theme()
+        if phase_type == "work":
+            bg = theme.get("popup_work_bg")
+            fg = theme.get("popup_work_fg")
+            if not bg or not fg:
+                bg = self._get_similar_color(theme["work_bg"], offset=20)
+                fg = self._get_similar_contrasting_color(bg, theme["work_fg"])
+        else:
+            bg = theme.get("popup_walk_bg")
+            fg = theme.get("popup_walk_fg")
+            if not bg or not fg:
+                bg = self._get_similar_color(theme["walk_bg"], offset=20)
+                fg = self._get_similar_contrasting_color(bg, theme["walk_fg"])
+
+        popup.configure(bg=bg)
+
+        frame = tk.Frame(popup, bg=bg, padx=int(20 * self.scale), pady=int(18 * self.scale))
         frame.pack(fill="both", expand=True)
 
-        banner = tk.Frame(frame, bg=accent, height=int(6 * self.scale))
+        banner = tk.Frame(frame, bg=fg, height=int(6 * self.scale))
         banner.pack(fill="x", pady=(0, int(12 * self.scale)))
 
         title_label = tk.Label(
             frame,
             text=title,
-            bg="#ffffff",
-            fg="#1d2731",
+            bg=bg,
+            fg=fg,
             font=("Microsoft YaHei UI", 12, "bold"),
         )
         title_label.pack(pady=(0, int(6 * self.scale)))
@@ -359,8 +387,8 @@ class StandUpTimerApp:
         message_label = tk.Label(
             frame,
             text=message,
-            bg="#ffffff",
-            fg="#4a5568",
+            bg=bg,
+            fg=fg,
             justify="center",
             font=("Microsoft YaHei UI", 10),
             wraplength=int(250 * self.scale),
@@ -372,14 +400,15 @@ class StandUpTimerApp:
                 on_dismiss()
             self._close_popup(popup)
 
+        btn_fg = self._get_contrast_color(fg)
         dismiss_button = tk.Button(
             frame,
             text="知道了",
             command=handle_dismiss,
-            bg=accent,
-            fg="white",
-            activebackground=accent,
-            activeforeground="white",
+            bg=fg,
+            fg=btn_fg,
+            activebackground=self._get_hover_color(fg),
+            activeforeground=btn_fg,
             relief="flat",
             bd=0,
             highlightthickness=0,
@@ -391,10 +420,9 @@ class StandUpTimerApp:
         dismiss_button.pack(ipadx=int(10 * self.scale), ipady=int(1 * self.scale))
         
         # 悬浮态深色化过渡
-        accent_hovers = {"#b85c38": "#9d4b2b", "#2c6e63": "#205249"}
-        hover_bg = accent_hovers.get(accent, accent)
+        hover_bg = self._get_hover_color(fg)
         dismiss_button.bind("<Enter>", lambda _e: dismiss_button.configure(bg=hover_bg))
-        dismiss_button.bind("<Leave>", lambda _e: dismiss_button.configure(bg=accent))
+        dismiss_button.bind("<Leave>", lambda _e: dismiss_button.configure(bg=fg))
 
         self._present_window(popup, int(300 * self.scale), int(200 * self.scale))
         dismiss_button.focus_set()
@@ -776,6 +804,13 @@ class StandUpTimerApp:
             walk_fg = self._generate_contrasting_color(walk_bg)
             title_bg = rand_color()
 
+            # 生成相近但不同且有对比度的弹窗颜色
+            popup_work_bg = self._get_similar_color(work_bg, offset=20)
+            popup_work_fg = self._get_similar_contrasting_color(popup_work_bg, work_fg)
+            
+            popup_walk_bg = self._get_similar_color(walk_bg, offset=20)
+            popup_walk_fg = self._get_similar_contrasting_color(popup_walk_bg, walk_fg)
+
             theme_index = len(self.unlocked_themes)
             theme_name = f"随机主题 {theme_index}"
             theme_id = f"custom_{theme_index}_{random.randint(1000, 9999)}"
@@ -787,7 +822,11 @@ class StandUpTimerApp:
                 "work_fg": work_fg,
                 "walk_bg": walk_bg,
                 "walk_fg": walk_fg,
-                "title_bg": title_bg
+                "title_bg": title_bg,
+                "popup_work_bg": popup_work_bg,
+                "popup_work_fg": popup_work_fg,
+                "popup_walk_bg": popup_walk_bg,
+                "popup_walk_fg": popup_walk_fg
             }
 
             self.unlocked_themes.append(new_theme)
